@@ -23,6 +23,28 @@ function wrongs(){return Object.keys(stats).filter(function(i){return byId[i]&&s
 function parLabel(n){return n>32?'':S.par+n+'. '}
 function pageLabel(q){return f(S.bookp,{g:q.g})+(q.p>32?'':', '+S.par+q.p)}
 function record(q,ok){var s=stats[q.i]||[0,0];stats[q.i]=[s[0]+1,ok?1:0];put('stats',stats)}
+/* clearing practice: p is a topic number, nothing means everything. Exam results and essays have their own keys and stay */
+function answered(p){return ALLQ.filter(function(q){return stats[q.i]&&(p==null||q.p===p)}).length}
+function clearPractice(p){
+  if(p==null){stats={};put('run',null);put('runall',null)}
+  else{
+    ALLQ.forEach(function(q){if(q.p===p)delete stats[q.i]});
+    ['run','runall'].forEach(function(slot){
+      var r=get(slot);if(!r||!r.ids||r.done)return;
+      /* the topic's questions leave a run in progress; the run through all questions gets them back at its end, unanswered */
+      var keep=r.ids.map(function(id,i){return i}).filter(function(i){var q=byId[r.ids[i]];return q&&q.p!==p});if(keep.length===r.ids.length)return;
+      r.i=keep.filter(function(i){return i<r.i}).length;['ord','ans','ids'].forEach(function(k){r[k]=keep.map(function(i){return r[k][i]})});
+      if(slot==='run')r.i=Math.min(r.i,r.ids.length-1);
+      put(slot,r.ids.length?r:null)});
+  }
+  put('stats',stats);
+}
+function resetBtn(p){return answered(p)?'<p class="acts rs"><button type="button" class="btn alt" id="rs">'+I('trash',p==null?S.resetAll:S.reset)+'</button></p><div id="ask"></div>':''}
+function resetOn(p,after){
+  if(!el('rs'))return;
+  el('rs').onclick=function(){ask(el('ask'),f(p==null?S.resetAllAsk:S.resetAsk,{n:answered(p)}),S.yesReset,S.noKeep,function(){
+    var y=scrollY;clearPractice(p);after();window.scrollTo(0,y);var d=el('rsd');d.innerHTML='<p class="hint" tabindex="-1">'+CHECK+' '+S.resetDone+'</p>';d.firstChild.focus({preventScroll:true})})};
+}
 /* option order: the right answer visits A, B, C, D equally often */
 function orders(qs){
   var pos=[],i;for(i=0;i<Math.ceil(qs.length/4);i++)pos=pos.concat(shuffle([0,1,2,3]));
@@ -130,7 +152,7 @@ function timeline(){
 }
 function topics(){
   header('topics');var w=wrongs().length,t=ALLQ.length,r=get('runall'),n=r&&r.ids&&!r.done?tally(r):null;
-  show('<h1>'+S.topicsT+'</h1><p class="lead">'+S.prLead+'</p>'+contRun()+'<div class="two"><a class="row" href="#/topics/all">'+ic('shuffle')+'<b>'+S.allT+'</b><span>'+(n&&n.n?f(S.allPos,{a:n.n,b:t,c:n.ok}):f(S.allP,{n:t}))+'</span>'+ic('right')+'</a>'+(w?'<a class="row" href="#/topics/wrong">'+ic('repeat')+'<b>'+S.mistakes+'</b><span>'+f(S.mistakesP,{n:w})+'</span>'+ic('right')+'</a>':'<div class="row off">'+ic('repeat')+'<b>'+S.mistakes+'</b><span>'+S.mistakes0+'</span></div>')+'</div><h2>'+S.byTopic+'</h2><p class="sub">'+S.topicsP+'</p>'+timeline(),'line');
+  show('<h1>'+S.topicsT+'</h1><p class="lead">'+S.prLead+'</p>'+contRun()+'<div class="two"><a class="row" href="#/topics/all">'+ic('shuffle')+'<b>'+S.allT+'</b><span>'+(n&&n.n?f(S.allPos,{a:n.n,b:t,c:n.ok}):f(S.allP,{n:t}))+'</span>'+ic('right')+'</a>'+(w?'<a class="row" href="#/topics/wrong">'+ic('repeat')+'<b>'+S.mistakes+'</b><span>'+f(S.mistakesP,{n:w})+'</span>'+ic('right')+'</a>':'<div class="row off">'+ic('repeat')+'<b>'+S.mistakes+'</b><span>'+S.mistakes0+'</span></div>')+'</div>'+resetBtn()+'<div id="rsd" role="status"></div><h2>'+S.byTopic+'</h2><p class="sub">'+S.topicsP+'</p>'+timeline(),'line');resetOn(null,topics);
 }
 /* ---------- practice ---------- */
 function contRun(){var r=get('run');return r&&!r.done&&r.ids?'<a class="row go" href="#/practice">'+ic('play')+'<b>'+S.contRun+'</b><span>'+esc(r.title)+', '+f(S.qOf,{a:r.i+1,b:r.ids.length})+'</span>'+ic('right')+'</a>':''}
@@ -143,7 +165,7 @@ function setup(key){
   var p=pars[key];if(!p)return nf();
   var all=byPar[key]||[],n=function(l){return all.filter(function(q){return !l||q.l===l}).length};
   show('<p class="crumb"><a class="back" href="#/topics">'+I('left',S.topicsT)+'</a></p><h1>'+parLabel(p.n)+esc(p.t)+'</h1><p class="sub">'+all.length+' '+S.q+' · '+f(S.bookp,{g:p.g})+'</p>'+
-   '<form id="go" class="setup">'+seg(S.setLevel,[[0,S.allLevels]].concat([1,2,3].map(function(l){return [l,S.levels[l]+' <em>'+n(l)+'</em>']})),0)+seg(S.setTimer,[[0,S.noTimer],[10,f(S.min,{n:10})],[20,f(S.min,{n:20})]],0)+'<p><button class="btn" type="submit">'+I('play',S.begin)+'</button></p></form>');
+   '<form id="go" class="setup">'+seg(S.setLevel,[[0,S.allLevels]].concat([1,2,3].map(function(l){return [l,S.levels[l]+' <em>'+n(l)+'</em>']})),0)+seg(S.setTimer,[[0,S.noTimer],[10,f(S.min,{n:10})],[20,f(S.min,{n:20})]],0)+'<p><button class="btn" type="submit">'+I('play',S.begin)+'</button></p></form>'+resetBtn(p.n)+'<div id="rsd" role="status"></div>');resetOn(p.n,function(){setup(key)});
   el('go').onsubmit=function(e){e.preventDefault();var l=+segv(S.setLevel),t=+segv(S.setTimer);run(pick(all.filter(function(q){return !l||q.l===l}),99),parLabel(p.n)+p.t,'#/topics/'+key,t)};
 }
 /* topic runs and the run through all questions are kept apart, so one never wipes out the other */
