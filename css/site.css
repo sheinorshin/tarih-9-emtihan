@@ -41,8 +41,12 @@ nav a{display:inline-flex;align-items:center;gap:.45rem;color:var(--ink2);text-d
 nav.nt a[aria-current]{color:var(--ink);background:var(--tint)}@media(hover:hover){nav.nt a:hover{color:var(--ink);background:var(--tint)}}
 .tools{display:flex;gap:.2rem}.tools{gap:.45rem}.tools button{width:44px;height:44px;border:0;background:var(--paper);box-shadow:inset 0 0 0 1.500px var(--line);border-radius:.75rem;color:var(--wood);font:600 .98rem/1 var(--ui)}@media(hover:hover){.tools button:hover{background:var(--tint);color:var(--ink)}}
 .tools svg{width:1.15rem;height:1.15rem;fill:currentColor;vertical-align:middle}.tools circle{fill:none;stroke:currentColor;stroke-width:1.4}
+/* the account stands apart from the study pages: outlined pill, the person in a filled circle, the pupil's own login */
+.acct{display:inline-flex;align-items:center;gap:.5rem;min-height:44px;max-width:10rem;padding:0 .95rem 0 .4rem;border-radius:2rem;box-shadow:inset 0 0 0 1.500px var(--wood);color:var(--wood);font:600 .92rem/1.2 var(--ui);text-decoration:none;transition:background-color .18s}.acct span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.acct i{display:grid;place-items:center;flex:none;width:2rem;height:2rem;border-radius:50%;background:var(--wood);color:var(--on)}.acct .i{width:1.200rem;height:1.200rem}.acct[aria-current]{background:var(--tint)}@media(hover:hover){.acct:hover{background:var(--tint)}}
+@media(max-width:940px) and (min-width:761px){.bar{flex-wrap:nowrap;column-gap:.5rem}.nt{flex-wrap:nowrap;gap:0}.nt a{padding:0 .45rem;font-size:.88rem;gap:.3rem}.acct{padding:.25rem .4rem;border-radius:50%}.acct span{display:none}}
+.lead:empty,.hint:empty,.row span:empty{display:none}
 .slim #top{display:none}.wide .bar{max-width:66rem}
-.nt:has(a:nth-child(5)){gap:0}.nt:has(a:nth-child(5)) a{padding:0 .55rem;gap:.35rem;font-size:.92rem}.bar:has(a:nth-child(5)){column-gap:.8rem}
+.nt:has(a:nth-child(4)){gap:0}.nt:has(a:nth-child(4)) a{padding:0 .55rem;gap:.35rem;font-size:.92rem}.bar:has(a:nth-child(4)){column-gap:.8rem}
 /* home */
 .hero{padding:1.200rem 0 0}.hero h1{font-size:clamp(2rem,5.2vw,3rem);max-width:13em}
 .hh{text-align:center}.hh p{font:500 .84rem/1.4 var(--ui);color:var(--ink2);margin:.5rem 0 0}.hh{max-width:13rem}
@@ -157,6 +161,7 @@ h1{font-size:1.620rem}h2{font-size:1.260rem;margin-top:2.200rem}
 #tabs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--paper);box-shadow:0 -1px 0 var(--line);padding:0 .3rem env(safe-area-inset-bottom)}
 #tabs a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.18rem;min-height:3.600rem;font:500 .78rem/1.1 var(--ui);color:var(--ink2);text-decoration:none;border-radius:.6rem}
 #tabs svg{width:1.450rem;height:1.450rem;fill:none;stroke:currentColor;stroke-width:1.700;stroke-linecap:round;stroke-linejoin:round}
+#tabs .tm{color:var(--wood);font-weight:600}#tabs .tm svg{width:1.700rem;height:1.700rem;padding:.28rem;margin:-.12rem 0;border-radius:50%;background:var(--wood);color:var(--on);stroke-width:2}#tabs .tm[aria-current] svg{box-shadow:0 0 0 2px var(--ochre)}.acct{display:none}
 #tabs [aria-current]{color:var(--wood)}#tabs [aria-current] svg{stroke-width:2.200}
 .slim #tabs,.typing #tabs{display:none}
 .hero{padding:.6rem 0 0}.hero h1{font-size:clamp(1.700rem,8.200vw,2.200rem)}.modes{grid-template-columns:minmax(0,1fr);gap:1rem;margin:1.300rem 0 2.200rem}.mode{grid-template-columns:5.600rem minmax(0,1fr);grid-template-rows:auto auto auto;gap:0 1rem;padding:1.100rem 1.100rem 1.250rem}.art{height:auto;align-self:center}.art svg{width:5.600rem;height:auto}.mode h2{margin:0;align-self:center;font-size:1.300rem}.mode p{grid-column:1/-1;margin:.7rem 0 1rem}.mode .btn{grid-column:1/-1;justify-self:stretch}

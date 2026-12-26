@@ -72,9 +72,10 @@ function ic(n){return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">'+I
 function I(n,t){return n==='right'?'<span>'+t+'</span>'+ic(n):ic(n)+'<span>'+t+'</span>'}
 function header(cur,slim){
   document.body.classList.toggle('slim',!!slim);document.body.classList.remove('wide','sheet');
-  var L=[['topics','#/topics'],['mock','#/mock'],['essay','#/essay'],['open','#/open'],['terms','#/terms'],['me','#/me']].filter(function(n){return n[0]==='essay'?TS.works:n[0]==='open'?TS.open:n[0]==='terms'?TS.terms.length:1});
-  $top.innerHTML='<div class="bar"><a class="brand" href="#/">'+S.brand+'</a><nav class="nt">'+L.map(function(n){return '<a href="'+n[1]+'"'+(cur===n[0]?' aria-current="page"':'')+'>'+I(n[0],S.nav[n[0]])+'</a>'}).join('')+'</nav><div class="tools"><button type="button" id="bsize" title="'+S.size+'" aria-label="'+S.size+'">Аа</button><button type="button" id="bdark" title="'+(isDark()?S.themeL:S.theme)+'" aria-label="'+(isDark()?S.themeL:S.theme)+'"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2a8 8 0 1 0 0 16z"/><circle cx="10" cy="10" r="7.400"/></svg></button></div></div>';
-  $tabs.innerHTML=L.map(function(n){return '<a href="'+n[1]+'"'+(cur===n[0]?' aria-current="page"':'')+'>'+I(n[0],S.navS[n[0]])+'</a>'}).join('');
+  var L=[['topics','#/topics'],['mock','#/mock'],['essay','#/essay'],['open','#/open'],['terms','#/terms'],['me','#/me']],u=TS.acc.user()||{};
+  L=L.filter(function(n){return n[0]==='essay'?TS.works:n[0]==='open'?TS.open:n[0]==='terms'?TS.terms.length:1});
+  $top.innerHTML='<div class="bar"><a class="brand" href="#/">'+S.brand+'</a><nav class="nt">'+L.slice(0,-1).map(function(n){return '<a href="'+n[1]+'"'+(cur===n[0]?' aria-current="page"':'')+'>'+I(n[0],S.nav[n[0]])+'</a>'}).join('')+'</nav><div class="tools"><button type="button" id="bsize" title="'+S.size+'" aria-label="'+S.size+'">Аа</button><button type="button" id="bdark" title="'+(isDark()?S.themeL:S.theme)+'" aria-label="'+(isDark()?S.themeL:S.theme)+'"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2a8 8 0 1 0 0 16z"/><circle cx="10" cy="10" r="7.400"/></svg></button></div><a class="acct" href="#/me" title="'+S.nav.me+'" aria-label="'+S.nav.me+': '+esc(u.n||'')+'"'+(cur==='me'?' aria-current="page"':'')+'><i>'+ic('me')+'</i><span>'+esc(u.n||S.nav.me)+'</span></a></div>';
+  $tabs.innerHTML=L.map(function(n){return '<a'+(n[0]==='me'?' class="tm"':'')+' href="'+n[1]+'"'+(cur===n[0]?' aria-current="page"':'')+'>'+I(n[0],S.navS[n[0]])+'</a>'}).join('');
   el('bsize').onclick=function(){conf.size=((conf.size||0)+1)%3;put('set',conf);if(conf.size)document.documentElement.setAttribute('data-size',conf.size);else document.documentElement.removeAttribute('data-size')};
   el('bdark').onclick=function(){conf.dark=!isDark();put('set',conf);theme();header(cur,slim)};
 }
@@ -401,7 +402,7 @@ function terms(){
 function me(){
   header('me');var u=TS.acc.user(),k=0,ok=0;ALLQ.forEach(function(q){var s=stats[q.i];if(s){k++;ok+=s[1]}});
   show('<h1>'+S.meT+'</h1><div class="card">'+ic('me')+'<p><b>'+esc(u.f||u.n)+'</b><span>'+esc(u.c)+' '+S.klass+', '+esc(u.n)+'</span></p></div><p class="hint sy" id="sy" role="status"></p><div class="mst"><p><b>'+k+'</b><span>'+f(S.meAns,{b:ALLQ.length})+'</span></p><p><b>'+ok+'</b><span>'+S.meOk+'</span></p></div><p class="acts"><button type="button" class="btn alt" id="so">'+I('out',S.signOut)+'</button></p><div id="ask"></div><p class="hint">'+S.meNote+'</p>');
-  var sy=function(){var x=el('sy');if(x)x.innerHTML=ic('cloud')+'<span>'+(TS.store.dirty()?S.syWait:S.syOk)+'</span>'};sy();TS.store.onsync=sy;
+  var sy=function(){var x=el('sy');if(x)x.innerHTML=TS.store.dirty()?ic('cloud')+'<span>'+S.syWait+'</span>':''};sy();TS.store.onsync=sy;
   el('so').onclick=function(){ask(el('ask'),TS.store.dirty()?S.signOutAskD:S.signOutAsk,S.yesOut,S.noStay,function(){TS.acc.signOut()})};
 }
 /* newer progress came from another device: show it, but never under the hands of someone who is answering */
