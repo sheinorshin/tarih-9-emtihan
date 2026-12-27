@@ -9,6 +9,47 @@ function rd(k){try{return JSON.parse(LS.getItem(ID+'.'+k))}catch(e){return null}
 function wr(k,v){try{if(v==null)LS.removeItem(ID+'.'+k);else LS.setItem(ID+'.'+k,JSON.stringify(v))}catch(e){LG.err('storage',e.name+' at '+String(k).split('.').pop())}}
 function err(kind,x){var e=new Error(kind+(x?' '+x:''));e.kind=kind;return e}
 function call(url,opt){return fetch(url,opt).catch(function(){throw err('net')}).then(function(r){return r.text().then(function(t){var j=null;try{j=t?JSON.parse(t):null}catch(e){}if(!r.ok){var m=j&&j.error&&(j.error.message||j.error)||'';var x=err(r.status===401||r.status===403?'denied':r.status>=500?'net':'api',String(m));x.code=r.status;throw x}return j})})}
+/*NAMES (tools/old-accounts.mjs runs this part too, so it knows nothing of the page) */
+/* a pupil is kept as first name, first letter of the surname and class: "Айдана Қ.", "6А" */
+var NM=(function(){
+  var ABC='АӘБВГҒДЕЖЗИКҚЛМ',LT='ABCEHKMOPTXIaceopxyi',CY='АВСЕНКМОРТХІасеорхуі',KA='A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f',KC='А-Яа-яЁёӘәІіҢңҒғҮүҰұҚқӨөҺһ',L='['+KA+KC+']',
+  one=new RegExp('^'+L+'+(-'+L+'+)*$'),hasC=new RegExp('['+KC+']'),hasL=new RegExp('['+KA+']'),short=new RegExp('^('+L+'+(?:-'+L+'+)*) ('+L+')\\.$'),
+  PAT=/(ұлы|улы|қызы|кызы|ович|евич|овна|евна|uly|ulı|qyzy|kyzy|kizi|qızı|ovich|evich|ovna|evna)$/i,PW=/^(ұлы|улы|қызы|кызы|uly|qyzy|kyzy|kizi)$/i,SUR=/(ов|ев|ёв|ова|ева|ёва|ский|ская|цкий|цкая|ов[аы]?-.+|тегі|ov|ev|ova|eva|skiy|skaya|sky|tegi)$/i,SU2=/(ин|ина|in|ina)$/i,
+  /* first names that look like a surname, and the most common ones, to tell "Surname First" from "First Surname" */
+  FST=' ева лев амин әмин ясин ерлан амина әмина мадина мәдина алина карина марина арина полина ирина регина сабина дарина альбина ангелина кристина екатерина галина нина зарина ясмина жасмина самина камила айдана аружан айым аяулым айгерім айша әлия алия дана диана дильназ ділназ жанель жібек інжу кәусар көркем мерей мөлдір назерке нұрай нұргүл раяна сезім томирис тоғжан аяла айзере аяжан ақбота ажар асылым еркежан гүлназ зере медина мұхаммед алихан әлихан абылай абай айдос алдияр арман арсен асан асқар әмір батырхан бекзат бақыт берік дамир данияр диас ерасыл еркебұлан ернар жандос ислам инкар қуаныш мансұр мирас нұрлан нұрсұлтан олжас рамазан саят санжар серік темірлан тимур тамерлан шыңғыс ibrahim aidana aruzhan aigerim aisha aliya dana diana madina amina alina karina sabina dariya ayaulym nazerke tomiris alikhan alihan abylay arman arsen daniyar dias yerassyl erasyl islam miras nurlan nursultan ramazan sanzhar serik temirlan timur ';
+  function cyr(t){return t.replace(/[A-Za-z]/g,function(c){var i=LT.indexOf(c);return i<0?c:CY[i]})}
+  /* a first name as it is kept, or '' */
+  function name(t){t=String(t||'').replace(/[\u2010-\u2015]/g,'-').replace(/^[\s.,]+|[\s.,]+$/g,'');if(hasC.test(t))t=cyr(t);
+    if(t.length<2||t.length>20||!one.test(t)||hasC.test(t)&&hasL.test(t))return '';return t.split('-').map(function(w){return w[0].toUpperCase()+w.slice(1).toLowerCase()}).join('-')}
+  /* the letter: the first one that was typed, in the alphabet of the name; '' when a Latin letter has no Cyrillic twin */
+  function letter(t,n){var m=String(t||'').match(new RegExp(L));if(!m)return '';m=m[0].toUpperCase();if(hasC.test(n||'')&&hasL.test(m)){m=cyr(m);if(hasL.test(m))return ''}return m.length===1?m:''}
+  /* "6 a", 6"А", А6, "6 класс А" -> 6А; [class, is it certain] */
+  function klass(c){var t=String(c||'').replace(/сынып|сыныбы|класс?ы?|кл|class|grade/gi,'').replace(new RegExp('[^0-9'+KA+KC+']','g'),''),m=t.match(/^(\d{1,2})(\D?)$/)||t.match(/^(\D)(\d{1,2})$/);if(!m)return['',false];
+    var g=/\d/.test(m[1])?m[1]:m[2],a=g===m[1]?m[2]:m[1];if(+g<1||+g>12)return['',false];g=String(+g);if(!a)return[g,true];
+    /* a Latin letter that looks the same is certain, one that only sounds the same (B, G, D ...) is a guess */
+    var b=a.toUpperCase(),i='AEKMVGDLZBOPCHTXI'.indexOf(b);if(i>=0)return[g+'АЕКМВГДЛЗБОРСНТХИ'[i],'AEKMOPCHTX'.indexOf(b)>=0];return hasC.test(b)?[g+b,true]:[g,false]}
+  /* an old full name and a class typed by hand -> the short form; sure:false = a person should look at it */
+  function guess(f,c){
+    var k=klass(c),w=String(f||'').replace(/[^\s\-A-Za-z\u00c0-\u024f\u0400-\u04ff]+/g,' ').replace(/[\u2010-\u2015]/g,'-').split(/\s+/).filter(function(x){return /[^-]/.test(x)&&!/^(тегі|аты)$/i.test(x)}),out={first:'',letter:'',cls:k[0],sure:false},sur='',ok=true,i;
+    for(i=1;i<w.length;i++)if(PW.test(w[i])){w[i-1]+=w[i].toLowerCase();w.splice(i--,1)}
+    function first(x){return FST.indexOf(' '+x.toLowerCase()+' ')>=0}
+    function type(x){return x.length===1?'l':first(x)?'f':PAT.test(x)&&x.length>5?'p':SUR.test(x)&&x.length>3?'s':SU2.test(x)&&x.length>5?'t':'?'}
+    var T=w.map(type),rest=[],pat=[],ini=[];w.forEach(function(x,j){(T[j]==='l'?ini:T[j]==='p'?pat:rest).push(j)});
+    function is(j,t){return T[j]===t}
+    var A=rest.filter(function(j){return is(j,'s')}),B=rest.filter(function(j){return is(j,'t')}),F=rest.filter(function(j){return is(j,'f')}),me=-1,su=-1;
+    if(rest.length===1){me=rest[0];if(pat.length)su=pat[0];else if(ini.length)su=ini[0];ok=su>=0&&!is(me,'s');if(is(me,'s')&&su<0){su=me;me=-1}else if(is(me,'s')&&pat.length){su=me;me=-1}}
+    else if(rest.length===2){
+      if(A.length===1)su=A[0];else if(!A.length&&F.length===1)su=rest[0]===F[0]?rest[1]:rest[0];else if(!A.length&&B.length===1)su=B[0];
+      else if(!A.length&&pat.length)su=pat[0]>rest[1]||pat[0]<rest[0]?rest[0]:rest[1];
+      else{su=rest[1];ok=false}
+      me=rest[0]===su?rest[1]:rest[0]}
+    else if(rest.length){ok=false;su=A.length?A[0]:rest[rest.length-1];me=F.length&&F[0]!==su?F[0]:rest.filter(function(j){return j!==su})[0]}
+    else ok=false;
+    if(me>=0)out.first=name(w[me]);if(su>=0)sur=w[su];out.letter=letter(sur,out.first);
+    out.sure=!!(ok&&k[1]&&out.first&&out.letter&&out.cls);return out}
+  return{abc:ABC,cyr:cyr,name:name,letter:letter,klass:klass,guess:guess,join:function(n,l){return n+' '+l+'.'},isShort:function(f,c){var m=String(f||'').match(short);return !!m&&name(m[1])===m[1]&&letter(m[2],m[1])===m[2]&&klass(c)[0]===c}};
+})();
+/*NAMES END*/
 /* ---------- who is signed in ---------- */
 var me=rd('auth'),tok=null;try{LS.removeItem(ID+'-key')}catch(e){} /* me: {u: uid, r: refresh token, n: login, c: class, f: name} */
 function mail(n){return n+'@'+C.mail}
@@ -82,11 +123,24 @@ function app(){return new Promise(function(ok,no){var s=document.createElement('
 /* the account's own row: read it, make it if registration was cut off, note today's visit; then the key */
 function enter(){
   var uid=me.u;
-  return db('GET','users/'+uid).then(function(u){
+  var row=null;return db('GET','users/'+uid).then(function(u){row=u;
     if(!u){return db('GET','ok/'+uid).then(function(x){if(x==='x')throw err('del')}).then(function(){return db('PUT','users/'+uid,{n:me.n,f:me.f||me.n,c:me.c||C.grade,r:NOW,v:NOW})})}
     if(u.c!==me.c||u.f!==me.f){me.c=u.c;me.f=u.f;wr('auth',me)}
     if(Date.now()-u.v>600000)db('PUT','users/'+uid+'/v',NOW).catch(function(){});
-  }).then(allowed).then(function(){return db('GET','key')}).then(function(k){if(!k)throw err('nokey');wr('key',k);return k});
+  }).then(allowed).then(function(){return tidy(row)}).then(function(){return db('GET','key')}).then(function(k){if(!k)throw err('nokey');wr('key',k);return k});
+}
+/* accounts made with a full name: their own page asks once for the short form and writes the pupil's own row. Switched off: only a site whose CONF has tidy:1 does it */
+function tidy(u){
+  if(!C.tidy||!me||me.s)return Promise.resolve();function done(){me.s=1;wr('auth',me)}
+  if(!u||NM.isShort(u.f,u.c)){done();return Promise.resolve()}
+  var uid=me.u,g=NM.guess(u.f,u.c);
+  return new Promise(function(next){
+    LG.page='short name';document.documentElement.classList.add('out');
+    $app.className='gate';$app.innerHTML='<div class="in"><section class="hero"><h1>'+S.shortT+'</h1></section><div class="gbox one"><form id="gf" novalidate>'+fields(g.cls)+'<p class="gm" id="gm" role="alert"></p><p><button class="btn" type="submit">'+ic('go')+'<span>'+S.save+'</span></button></p></form></div></div>';
+    var q=function(i){return document.getElementById(i)},busy=false;wire();q('gf0').value=g.first;q('gl').value=g.letter;q('gc').value=g.cls;window.scrollTo(0,0);
+    q('gf').onsubmit=function(e){e.preventDefault();if(busy)return;var x=read();if(!x)return;busy=true;say(S.busy,'',1);
+      db('PATCH','users/'+uid,{f:x.f,c:x.c}).then(function(){me.f=x.f;me.c=x.c;done();hideNames();$app.className='';$app.innerHTML='<div class="in"><p class="sub">'+S.busy+'</p></div>';next()},function(e){busy=false;if(/^(off|gone|del)$/.test(e.kind))return kick(e.kind);say(e.kind==='net'?S.eNet:S.eElse)})};
+  });
 }
 /* the owner's answer: 'y' yes, 'n' no, nothing yet = waiting */
 function allowed(){return db('GET','ok/'+me.u).then(function(x){if(x!=='y')throw err(x==='n'?'no':x==='x'?'del':'wait')})}
@@ -97,7 +151,8 @@ function hideNames(){LG.hide=me?[me.n].concat(String(me.f||'').split(' ')):[]}
 LG.who=function(){return me&&{u:me.u,token:token}};
 function start(){
   hideNames();
-  loadLocal();var k=rd('key'),net=enter(),have=k?open(k).catch(function(e){if(e.kind==='key')return net.then(open);throw e}):net.then(open);
+  loadLocal();var k=rd('key'),net=enter(),have=k&&!(C.tidy&&!me.s)?open(k).catch(function(e){if(e.kind==='key')return net.then(open);throw e}):net.then(open);
+  if(k&&C.tidy&&!me.s)have=have.catch(function(e){if(e.kind==='net')return open(k);throw e});
   net.catch(function(){});
   /* a known device opens even without a connection; a closed or deleted account does not stay open */
   return have.then(function(){
@@ -134,32 +189,50 @@ ICN={me:'<circle cx="12" cy="8" r="3.600"/><path d="M4.800 20c.5-4 3.300-6 7.200
 if(TS.look)for(var y9 in ICN)if(TS.look.ui[y9])ICN[y9]=TS.look.ui[y9];
 function ic(n){return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">'+ICN[n]+'</svg>'}
 function loginOk(n){return /^[a-z0-9][a-z0-9._-]{1,18}[a-z0-9]$/.test(n)&&!/\.\./.test(n)}
-function nameOk(f){return f.length>=2&&f.length<=40&&!/[0-9<>"&]/.test(f)}
-function klassOk(c){return /^[0-9]{1,2}[A-Za-zА-Яа-яЁёӘәІіҢңҒғҮүҰұҚқӨөҺһ]?$/.test(c)}
+/* first name, first letter of the surname, class from a list; more: a class that is not in this site's list */
+function fields(more){
+  var a=[C.grade].concat(NM.abc.split('').map(function(l){return C.grade+l}));a.push(a.shift());if(more&&a.indexOf(more)<0)a.push(more);
+  return '<div class="nl"><div><label class="fl0" for="gf0">'+S.name+'</label><div class="fld"><input id="gf0" type="text" autocomplete="given-name" autocapitalize="words" autocorrect="off" spellcheck="false" maxlength="40"></div></div><div><label class="fl0" for="gl">'+S.letter+'</label><div class="fld"><input id="gl" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false"></div></div></div>'+
+    '<label class="fl0" for="gc">'+S.klass+'</label><div class="fld sl0"><select id="gc" autocomplete="off"><option value="" disabled selected>'+S.pickK+'</option>'+a.map(function(c){return '<option value="'+c+'">'+c+'</option>'}).join('')+'</select><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></div>';
+}
+function wire(){
+  var l=document.getElementById('gl'),c=document.getElementById('gc');
+  /* one capital letter, whatever is typed or pasted; not while the keyboard is still putting a letter together */
+  function fix(){var v=NM.letter(l.value,'');if(l.value!==v)l.value=v}
+  l.oninput=function(e){if(!e.isComposing)fix()};l.addEventListener('compositionend',fix);l.onblur=fix;
+}
+function read(){
+  var q=function(i){return document.getElementById(i)},t=q('gf0').value.trim(),n=NM.name(t);
+  if(!n){say(/\S[\s.,]+[^\s.,\d]/.test(t)?S.eOne:S.eName,'gf0');return null}
+  q('gf0').value=n;var l=NM.letter(q('gl').value,n);if(!l){say(S.eLetter,'gl');return null}q('gl').value=l;
+  if(!q('gc').value){say(S.eKlass,'gc');return null}return{f:NM.join(n,l),c:q('gc').value};
+}
+function say(t,id,w){var g=document.getElementById('gm');g.textContent=t;g.className='gm'+(w?' w':'');Array.prototype.forEach.call($app.querySelectorAll('input,select'),function(i){i.classList.toggle('bad',i.id===id);if(i.id===id)i.setAttribute('aria-invalid','true');else i.removeAttribute('aria-invalid')});if(id)document.getElementById(id).focus()}
 function gate(tab,msg){
   LG.page='sign-in';
   document.documentElement.classList.add('out');
   function pw(id,lab,ac,hint){return '<label class="fl0" for="'+id+'">'+lab+'</label><div class="fld"><input id="'+id+'" type="password" autocomplete="'+ac+'" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="64"'+(hint?' aria-describedby="'+id+'h"':'')+'><button type="button" class="eye" data-for="'+id+'" aria-pressed="false" aria-label="'+S.show+'" title="'+S.show+'">'+EYE+'</button></div>'+(hint?'<p class="hint" id="'+id+'h">'+hint+'</p>':'')}
-  function draw(t,keep,m){
+  /* what was typed stays when the tab is changed */
+  var kept={};function hold(){['gn','gf0','gl','gc','gp','gq'].forEach(function(i){var e=document.getElementById(i);if(e)kept[i]=e.value})}
+  function draw(t,m){
     tab=t;var N=t==='new';
     $app.className='gate';$app.innerHTML='<div class="in"><section class="hero"><h1>'+TS.s.h1+'</h1><p class="lead">'+S.lead+'</p></section><div class="gbox"><div class="two2" role="tablist"><button type="button" role="tab" data-t="new" aria-selected="'+N+'">'+ic('plus')+'<span>'+S.tabNew+'</span></button><button type="button" role="tab" data-t="in" aria-selected="'+!N+'">'+ic('me')+'<span>'+S.tabIn+'</span></button></div><form id="gf" novalidate>'+
-      '<label class="fl0" for="gn">'+S.login+'</label><div class="fld"><input id="gn" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" inputmode="email" maxlength="20"'+(N?' aria-describedby="gnh"':'')+'></div>'+(N?'<p class="hint" id="gnh">'+S.loginH+'</p><label class="fl0" for="gf0">'+S.name+'</label><div class="fld"><input id="gf0" type="text" autocomplete="name" autocapitalize="words" spellcheck="false" maxlength="40" aria-describedby="gfh"></div><p class="hint" id="gfh">'+S.nameH+'</p><label class="fl0" for="gc">'+S.klass+'</label><div class="fld sh"><input id="gc" type="text" autocomplete="off" spellcheck="false" maxlength="3" placeholder="'+C.grade+'А"></div>':'')+
+      '<label class="fl0" for="gn">'+S.login+'</label><div class="fld"><input id="gn" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" inputmode="email" maxlength="20"'+(N?' aria-describedby="gnh"':'')+'></div>'+(N?'<p class="hint" id="gnh">'+S.loginH+'</p>'+fields():'')+
       pw('gp',S.pw,N?'new-password':'current-password',N?S.pwH:'')+(N?pw('gq',S.pw2,'new-password',''):'')+(N?'<p class="hint kp">'+S.keep+'</p>':'')+
       '<p class="gm" id="gm" role="alert"></p><p><button class="btn" type="submit">'+ic('go')+'<span>'+(N?S.goNew:S.goIn)+'</span></button></p></form></div></div>';
     var q=function(i){return document.getElementById(i)},busy=false;
-    if(keep)q('gn').value=keep;if(m)q('gm').textContent=m;
-    Array.prototype.forEach.call($app.querySelectorAll('[data-t]'),function(b){b.onclick=function(){if(!busy&&b.dataset.t!==tab)draw(b.dataset.t,q('gn').value)}});
+    if(N)wire();for(var i9 in kept)if(q(i9)&&kept[i9])q(i9).value=kept[i9];if(m)q('gm').textContent=m;
+    Array.prototype.forEach.call($app.querySelectorAll('[data-t]'),function(b){b.onclick=function(){if(!busy&&b.dataset.t!==tab){hold();draw(b.dataset.t)}}});
     Array.prototype.forEach.call($app.querySelectorAll('.eye'),function(b){b.onclick=function(){var i=q(b.dataset.for),s=i.type==='password';i.type=s?'text':'password';b.setAttribute('aria-pressed',s);b.setAttribute('aria-label',s?S.hide:S.show);b.title=s?S.hide:S.show;i.focus()}});
-    function say(t,id,w){q('gm').textContent=t;q('gm').className='gm'+(w?' w':'');Array.prototype.forEach.call($app.querySelectorAll('input'),function(i){i.classList.toggle('bad',i.id===id);if(i.id===id)i.setAttribute('aria-invalid','true');else i.removeAttribute('aria-invalid')});if(id)q(id).focus()}
     q('gn').oninput=function(){var v=this.value,l=v.toLowerCase().replace(/\s/g,'');if(l!==v)this.value=l};
     if(!sub)return say(S.eOld);
     q('gf').onsubmit=function(e){
-      e.preventDefault();if(busy)return;var n=q('gn').value.trim().toLowerCase(),p=q('gp').value,c=N?q('gc').value.replace(/\s/g,'').toUpperCase():'',fn=N?q('gf0').value.trim().replace(/\s+/g,' '):'';
-      if(N){if(!loginOk(n))return say(S.eLogin,'gn');if(!nameOk(fn))return say(S.eName,'gf0');if(!klassOk(c))return say(S.eKlass,'gc');if(p.length<6)return say(S.eShort,'gp');if(p!==q('gq').value)return say(S.eSame,'gq')}
+      e.preventDefault();if(busy)return;var n=q('gn').value.trim().toLowerCase(),p=q('gp').value,x=null;
+      if(N){if(!loginOk(n))return say(S.eLogin,'gn');x=read();if(!x)return;if(p.length<6)return say(S.eShort,'gp');if(p!==q('gq').value)return say(S.eSame,'gq')}
       else if(!loginOk(n)||!p)return say(n&&p?S.eBad:S.ePw,n?'gp':'gn');
       busy=true;say(S.busy,'',1);q('gf').querySelector('.btn').disabled=true;
       auth(N?'signUp':'signInWithPassword',{email:mail(n),password:p,returnSecureToken:true}).then(function(j){
-        me={u:j.localId,r:j.refreshToken,n:n,c:c,f:fn};if(N)me.old=1;tok={t:j.idToken,x:Date.now()+(j.expiresIn-120)*1000};wr('auth',me);return start()
+        me={u:j.localId,r:j.refreshToken,n:n,c:x?x.c:'',f:x?x.f:''};if(N){me.old=1;me.s=1}tok={t:j.idToken,x:Date.now()+(j.expiresIn-120)*1000};wr('auth',me);return start()
       }).catch(function(x){
         busy=false;if(x.kind==='wait'||x.kind==='no')return state(x.kind==='no');q('gf').querySelector('.btn').disabled=false;var m=x.message||'';
         if(/EMAIL_EXISTS/.test(m))return say(S.eTaken,'gn');if(/WEAK_PASSWORD/.test(m))return say(S.eShort,'gp');
@@ -169,7 +242,7 @@ function gate(tab,msg){
       });
     };
   }
-  draw(tab,'',msg);
+  draw(tab,msg);
 }
 /* ---------- telling about a mistake: under a question, or on a page of its own ---------- */
 TS.report=function(box,o){
@@ -187,7 +260,7 @@ document.addEventListener('click',function(e){var a=e.target.closest&&e.target.c
   TS.report(s.lastChild,{close:back,first:LG.page==='sign-in'?'l':'w',done:function(){var p=document.createElement('p');p.innerHTML='<button type="button" class="btn alt">'+TS.s.rep.no+'</button>';p.firstChild.onclick=back;s.appendChild(p)}});window.scrollTo(0,0)});
 /* ---------- a newer version of the site: the page renews itself, but never while someone is answering or writing ---------- */
 var newer=0,asked=0;
-function busyNow(){return TS.refresh?/^#\/(practice|mock\/run|essay\/|open|report)/.test(location.hash):!!document.getElementById('rpage')||Array.prototype.some.call(document.querySelectorAll('#gf input'),function(i){return i.value})}
+function busyNow(){return TS.refresh?/^#\/(practice|mock\/run|essay\/|open|report)/.test(location.hash):!!document.getElementById('rpage')||Array.prototype.some.call(document.querySelectorAll('#gf input,#gf select'),function(i){return i.value})}
 function renew(){if(!newer||busyNow()||document.hidden)return;try{if(sessionStorage.getItem(ID+'.upd')===String(newer))return;sessionStorage.setItem(ID+'.upd',newer)}catch(e){return}flush();location.reload()}
 function fresh(){if(Date.now()-asked<600000)return renew();asked=Date.now();fetch('v.txt?'+asked,{cache:'no-store'}).then(function(r){return r.ok?r.text():'0'}).then(function(t){t=parseInt(t,10)||0;if(t>C.v){newer=t;renew()}}).catch(function(){})}
 document.addEventListener('visibilitychange',function(){if(!document.hidden)fresh()});window.addEventListener('hashchange',function(){setTimeout(renew,0)});setTimeout(fresh,1500);

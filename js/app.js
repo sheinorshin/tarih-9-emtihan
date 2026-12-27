@@ -143,9 +143,9 @@ document.addEventListener('keydown',function(e){
 });
 /* ---------- home ---------- */
 function home(){
-  header('');var kn=ALLQ.filter(known).length,m=get('mock'),live=m&&!m.done;
+  header('');var kn=ALLQ.filter(known).length,m=get('mock'),live=m&&!m.done&&m.ids;
   show('<section class="hero"><h1>'+S.h1+'</h1><p class="lead">'+f(S.lead,{q:ALLQ.length,t:TS.terms.length,e:(TS.works||[]).reduce(function(a,w){return a+w.e.length},0)})+'</p></section>'+
-  '<div class="modes"><a class="mode" href="'+(live?'#/mock/run':'#/mock')+'"><div class="art" id="hg"></div><h2>'+S.mockT+'</h2><p>'+S.exP+'</p><span class="btn">'+I('play',live?S.contMock:S.begin)+'</span></a>'+
+  '<div class="modes"><a class="mode" href="'+(live?'#/mock/run':'#/mock')+'"><div class="art" id="hg"></div><h2>'+(live&&m.kind==='par'?S.parT:S.mockT)+'</h2><p>'+(live&&m.kind==='par'?sizeOf(m):S.exP)+'</p><span class="btn">'+I('play',live?S.contMock:S.begin)+'</span></a>'+
   '<a class="mode" href="#/topics"><div class="art">'+(TS.look?'<svg class="ar" viewBox="0 0 140 100" aria-hidden="true">'+TS.look.art+'</svg>':ART)+'</div><h2>'+S.topicsT+'</h2><p>'+f(S.prP,{n:ALLQ.length})+(kn?' '+f(S.learned,{a:kn}):'')+'</p><span class="btn">'+I('play',S.goPr)+'</span></a></div>'+(TS.terms.length?'<a class="row tr" href="#/terms">'+ic('terms')+'<b>'+S.termsT+'</b><span>'+f(S.termsRow,{n:TS.terms.length})+'</span>'+ic('right')+'</a>':'')+
   '<section class="line"><h2>'+S.byTopic+'</h2><p class="sub">'+S.topicsP+'</p>'+timeline()+'</section><p class="about">'+S.about+'</p>','home');
   /* on the home page the left dial simply shows what time it is now */
@@ -255,20 +255,76 @@ function newMock(kind,mins){
       items=items.concat(out.sort(function(a,b){return a.p-b.p}));
     });
   }
-  var ord=orders(items);
-  return {kind:kind,ids:items.map(function(q){return q.i}),ord:ord,ans:items.map(function(){return null}),cur:0,start:Date.now(),mins:mins,end:mins?Date.now()+mins*60000:0};
+  return exam(kind,items,mins);
 }
+function exam(kind,items,mins){return {kind:kind,ids:items.map(function(q){return q.i}),ord:orders(items),ans:items.map(function(){return null}),cur:0,start:Date.now(),mins:mins,end:mins?Date.now()+mins*60000:0,fresh:1}}
+/* points a test can give; a question that left the site does not count */
+function maxOf(m){return m.ids.reduce(function(a,i){return a+(byId[i]?byId[i].l:0)},0)}
+function sizeOf(m){return f(S.sizeP,{n:m.ids.length,p:maxOf(m)})}
+/* a test from chosen paragraphs: levels as in the full test (15 : 10 : 5), every paragraph in turn, new questions first; old: the questions of the test just finished come last */
+function parMock(ps,n,mins,old){
+  var was={},left={1:{},2:{},3:{}},have=[0,0,0,0],want=[0],used={},out=[],k,l;(old||[]).forEach(function(i){was[i]=1});
+  ps.forEach(function(p){used[p]=0;[1,2,3].forEach(function(l){var a=pick((byPar[p]||[]).filter(function(q){return q.l===l}),999);a=a.filter(function(q){return !was[q.i]}).concat(a.filter(function(q){return was[q.i]}));left[l][p]=a;have[l]+=a.length})});
+  n=Math.min(n,have[1]+have[2]+have[3]);
+  want[2]=Math.round(n/3);want[3]=Math.round(n/6-.01);want[1]=n-want[2]-want[3];
+  /* a level without enough questions is made up from the nearest one */
+  [[3,2,1],[1,2,3],[2,1,3]].forEach(function(o){var d=want[o[0]]-have[o[0]];if(d<=0)return;want[o[0]]-=d;[o[1],o[2]].forEach(function(x){var g=Math.min(d,Math.max(0,have[x]-want[x]));want[x]+=g;d-=g})});
+  for(l=3;l>0;l--)for(k=0;k<want[l];k++){
+    var best=null,bv=1e9;shuffle(ps).forEach(function(p){var q=left[l][p][0];if(!q)return;var v=used[p]*10+(was[q.i]?3:!stats[q.i]?0:stats[q.i][1]?2:1);if(v<bv){bv=v;best=p}});
+    if(best==null)break;used[best]++;out.push(left[l][best].shift());
+  }
+  var at={};Object.keys(pars).forEach(function(p){at[p]=0});var c=0;TS.sections.forEach(function(s){s.p.forEach(function(p){at[p.n]=c++})});
+  var m=exam('par',out.sort(function(a,b){return a.l-b.l||at[a.p]-at[b.p]}),mins);m.ps=ps;return m;
+}
+/* minutes: ready numbers, no timer, or a number of one's own */
+function timeSeg(ready,val){return seg(S.mockTime,ready.map(function(n){return [n,n]}).concat([[0,S.noTimer],['own',S.mockOwn+' <input type="number" id="own" min="5" max="240" inputmode="numeric" aria-label="'+S.mockTime+'">']]),val!==0&&ready.indexOf(val)<0?'own':val)}
+function timeOn(ready,val){var o=el('own');if(val&&ready.indexOf(val)<0)o.value=val;o.onfocus=function(){var r=o.closest('label').querySelector('input[type=radio]');if(!r.checked){r.checked=true;r.dispatchEvent(new Event('change',{bubbles:true}))}}}
+function timeGet(d){var t=segv(S.mockTime);return t==='own'?Math.max(5,Math.min(240,parseInt(el('own').value,10)||d)):+t}
 function mockHome(){
-  header('mock');var m=get('mock'),h=get('hist',[]),live=m&&!m.done;
-  show('<h1>'+S.mockT+'</h1><p class="lead">'+S.mockP+'</p>'+(live?'<p class="acts"><a class="btn" href="#/mock/run">'+I('play',S.contMock)+'</a><button type="button" class="btn alt" id="drop">'+I('trash',S.drop)+'</button></p><div id="ask"></div>':
+  header('mock');var m=get('mock'),h=get('hist',[]),live=m&&!m.done&&m.ids,par=live&&m.kind==='par',T=[45,60,80],now=conf.mins==null?60:conf.mins;
+  show('<h1>'+(par?S.parT:S.mockT)+'</h1><p class="lead">'+(live?sizeOf(m):S.mockP)+'</p>'+(live?'<p class="acts"><a class="btn" href="#/mock/run">'+I('play',S.contMock)+'</a><button type="button" class="btn alt" id="drop">'+I('trash',S.drop)+'</button></p><div id="ask"></div>':
+  '<a class="row pkr" href="#/mock/pick">'+ic('list')+'<b>'+S.parT+'</b><span>'+S.parP+'</span>'+ic('right')+'</a>'+
   '<form id="go" class="setup">'+(TS.example.length?'<fieldset class="vars"><legend>'+S.variant+'</legend><label><input type="radio" name="v" value="new" checked><span><b>'+S.vNew+'</b>'+S.vNewP+'</span></label><label><input type="radio" name="v" value="ex"><span><b>'+S.vEx+'</b>'+S.vExP+'</span></label></fieldset>':'')+
-  seg(S.mockTime,[[45,45],[60,60],[80,80],[0,S.noTimer],['own',S.mockOwn+' <input type="number" id="own" min="5" max="240" inputmode="numeric" aria-label="'+S.mockTime+'">']],conf.mins==null?60:([45,60,80,0].indexOf(conf.mins)<0?'own':conf.mins))+'<p class="hint">'+S.mockTimeP+'</p><p><button class="btn" type="submit">'+I('play',S.begin)+'</button></p></form>')+
-  '<table class="rules"><tbody>'+S.mockRows.map(function(r){return '<tr><th>'+r[0]+'</th><td>'+r[1]+'</td><td>'+r[2]+'</td><td class="n">'+r[3]+'</td></tr>'}).join('')+'<tr class="sum"><th>'+S.mockSum+'</th><td>30 '+S.q+'</td><td></td><td class="n">50</td></tr></tbody></table><p class="hint">'+S.mockNote+'</p>'+
-  (h.length?'<h2>'+S.hist+'</h2><ul class="hist">'+h.slice(-8).reverse().map(function(x){return '<li><span>'+new Date(x.d).toLocaleDateString('ru-RU')+(x.k==='ex'?' · '+S.histEx:'')+'</span><span class="hb"><i style="width:'+2*x.s+'%"></i></span><b>'+x.s+'</b></li>'}).join('')+'</ul>':''),'mockh');
+  timeSeg(T,now)+'<p class="hint">'+S.mockTimeP+'</p><p><button class="btn" type="submit">'+I('play',S.begin)+'</button></p></form>')+
+  (par?'':'<table class="rules"><tbody>'+S.mockRows.map(function(r){return '<tr><th>'+r[0]+'</th><td>'+r[1]+'</td><td>'+r[2]+'</td><td class="n">'+r[3]+'</td></tr>'}).join('')+'<tr class="sum"><th>'+S.mockSum+'</th><td>30 '+S.q+'</td><td></td><td class="n">50</td></tr></tbody></table><p class="hint">'+S.mockNote+'</p>')+
+  (h.length?'<h2>'+S.hist+'</h2><ul class="hist">'+h.slice(-8).reverse().map(function(x){return '<li><span>'+new Date(x.d).toLocaleDateString('ru-RU')+(x.k==='ex'?' · '+S.histEx:x.k==='par'?'<em>'+parsShort(x.p||[])+'</em>':'')+'</span><span class="hb"><i style="width:'+Math.min(100,100*x.s/(x.m||50))+'%"></i></span><b>'+x.s+' / '+(x.m||50)+'</b></li>'}).join('')+'</ul>':''),'mockh');
   if(live){el('drop').onclick=function(){ask(el('ask'),S.dropAsk,S.yesDrop,S.noBack,function(){put('mock',null);mockHome()})};return}
-  var own=el('own');if(conf.mins&&[45,60,80].indexOf(conf.mins)<0)own.value=conf.mins;
-  own.onfocus=function(){own.closest('label').querySelector('input[type=radio]').checked=true};
-  el('go').onsubmit=function(e){e.preventDefault();var t=segv(S.mockTime);t=t==='own'?Math.max(5,Math.min(240,parseInt(own.value,10)||60)):+t;conf.mins=t;put('set',conf);var k=TS.example.length?$app.querySelector('input[name=v]:checked').value:'new';var nm=newMock(k,t);nm.fresh=1;put('mock',nm);location.hash='#/mock/run'};
+  timeOn(T,now);
+  el('go').onsubmit=function(e){e.preventDefault();var t=timeGet(60);conf.mins=t;put('set',conf);var k=TS.example.length?$app.querySelector('input[name=v]:checked').value:'new';put('mock',newMock(k,t));location.hash='#/mock/run'};
+}
+/* the numbers of the chosen paragraphs in a few characters: §1–2, 3, 5 +4 */
+function parsShort(a){a=a.filter(function(n){return pars[n]});var b=a.filter(function(n){return !pars[n].x}),t=b.slice(0,3).map(function(n){return pars[n].k||n}).join(', ');return t?S.par+t+(a.length>3?' +'+(a.length-3):''):a.length?esc(pars[a[0]].t):S.parT}
+/* ---------- choosing paragraphs for a test ---------- */
+function mockPick(){
+  var m=get('mock');if(m&&!m.done&&m.ids){location.replace('#/mock');return}
+  header('mock');var on1={},T=[10,20,30,40,60],COUNT=[10,15,20,30],cnt=0,n=0,av=0;(conf.ps||[]).forEach(function(p){if(byPar[p])on1[p]=1});
+  var secs=TS.sections.map(function(s){return s.p.filter(function(p){return (byPar[p.n]||[]).length})});
+  function box(){return '<i class="bx"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="b1" d="M5 12.500l4.500 4.500L19 7"/><path class="b2" d="M6 12h12"/></svg></i>'}
+  show('<p class="crumb"><a class="back" href="#/mock">'+I('left',S.mockT)+'</a></p><h1>'+S.parT+'</h1><form id="go" class="setup" novalidate><div id="pn"></div><div id="pm"></div><div class="pkh"><h2>'+S.parsT+'</h2><button type="button" class="btn alt sm" id="clr" hidden>'+I('x',S.clear)+'</button></div>'+
+    TS.sections.map(function(s,i){return secs[i].length?'<fieldset class="pks"><legend class="vh">'+esc(s.t)+'</legend><label class="pk0"><input type="checkbox" data-s="'+i+'">'+box()+'<b>'+(s.v?'<small>'+s.v+'</small>':'')+esc(s.t)+'</b></label>'+secs[i].map(function(p){return '<label class="pk"><input type="checkbox" data-p="'+p.n+'">'+box()+'<span class="pt">'+(p.x?'':'<small>'+S.par+(p.k||p.n)+'</small>')+esc(p.t)+'</span><span class="pc">'+byPar[p.n].length+'</span></label>'}).join('')+'</fieldset>':''}).join('')+
+    '<div class="pkb"><p id="pw" role="status"></p><button class="btn" type="submit" id="st">'+I('play',S.begin)+'</button></div></form>','pick');
+  function chosen(){var a=[];secs.forEach(function(l){l.forEach(function(p){if(on1[p.n])a.push(p.n)})});return a}
+  /* two minutes for a question, unless another time was chosen */
+  function auto(){return T.filter(function(t){return t>=2*n})[0]||60}
+  function times(){var v=conf.pm==null?auto():conf.pm;el('pm').innerHTML=timeSeg(T,v);timeOn(T,v)}
+  function paint(){
+    var a=chosen(),o=n;cnt=a.length;av=a.reduce(function(x,p){return x+byPar[p].length},0);
+    var c=COUNT.filter(function(x){return !cnt||x<=av});if(!c.length)c=[av];n=c.filter(function(x){return x<=(conf.pn||15)}).pop()||c[0];
+    var k=c.join();if(el('pn')._k!==k){el('pn')._k=k;el('pn').innerHTML=seg(S.setCount,c.map(function(x){return [x,x]}),n)}
+    if(o!==n&&conf.pm==null)times();
+    Array.prototype.forEach.call($app.querySelectorAll('.pks'),function(b){var s=b.querySelector('[data-s]'),l=secs[+s.dataset.s],y=l.filter(function(p){return on1[p.n]}).length;s.checked=y===l.length;s.indeterminate=y>0&&y<l.length;
+      Array.prototype.forEach.call(b.querySelectorAll('[data-p]'),function(e){e.checked=!!on1[e.dataset.p]})});
+    el('pw').innerHTML=cnt?f(S.barP,{a:'<b>'+cnt+'</b>',b:'<b>'+n+'</b>'}):S.pick0;el('st').disabled=!cnt;el('clr').hidden=!cnt;
+  }
+  function keep(){conf.ps=chosen();put('set',conf);paint()}
+  el('go').addEventListener('change',function(e){var t=e.target,d=t.dataset;
+    if(d.p){if(t.checked)on1[d.p]=1;else delete on1[d.p];keep()}
+    else if(d.s){secs[+d.s].forEach(function(p){if(t.checked)on1[p.n]=1;else delete on1[p.n]});keep()}
+    else if(t.name===S.setCount){conf.pn=+t.value;put('set',conf);paint()}
+    else if(t.name===S.mockTime||t.id==='own'){if(segv(S.mockTime)==='own'&&!el('own').value)return;var v=timeGet(2*n);conf.pm=v===auto()?null:v;put('set',conf)}});
+  el('clr').onclick=function(){on1={};keep();var x=$app.querySelector('.pks input');if(x)x.focus({preventScroll:true})};
+  el('go').onsubmit=function(e){e.preventDefault();if(!cnt)return;var x=parMock(chosen(),n,timeGet(2*n));if(!x.ids.length)return;put('mock',x);location.hash='#/mock/run'};
+  paint();if(!el('pm').firstChild)times();
 }
 function ask(box,text,yes,no,fn){
   TS.log.act('asked');  closeClock();
@@ -280,7 +336,7 @@ function mockRun(){
   var qs=m.ids.map(function(i){return byId[i]});if(qs.some(function(q){return !q})){TS.log.err('lost','exam: '+qs.filter(function(q){return !q}).length+' of '+qs.length+' questions missing');put('mock',null);location.hash='#/mock';return}
   if(m.end&&Date.now()>=m.end){finish(true);return}
   header('mock',1);$app.className='test mock';
-  $app.innerHTML='<div class="strip"><button type="button" class="x" id="qx">'+I('x',S.quit)+'</button><div class="pg"><i></i></div><span class="ct"></span><div class="side" id="tm"></div></div><div class="in"><div id="ask"></div><div id="q"></div><div class="dock"><button type="button" class="btn alt" id="pv">'+I('left',S.prev)+'</button><button type="button" class="mb" id="mb" aria-expanded="false">'+ic('grid')+'<span><b></b>'+S.map+'</span></button><button type="button" class="btn" id="nx">'+I('right',S.nextS)+'</button></div><div class="shade" id="shade"></div><section class="map" id="map" aria-label="'+S.map+'"><button type="button" class="mc" id="mc" aria-label="'+S.close+'"></button><p class="ac"></p><div class="cells">'+qs.map(function(q,i){return (i===0||i===15||i===25?'<i class="gap">'+S.levels[q.l]+'</i>':'')+'<button type="button" data-i="'+i+'">'+(i+1)+'</button>'}).join('')+'</div><p class="acts"><button type="button" class="btn alt" id="blank">'+I('blank',S.toBlank)+'</button><button type="button" class="btn alt" id="fin">'+I('flag',S.finishMock)+'</button></p></section></div>';
+  $app.innerHTML='<div class="strip"><button type="button" class="x" id="qx">'+I('x',S.quit)+'</button><div class="pg"><i></i></div><span class="ct"></span><div class="side" id="tm"></div></div><div class="in"><div id="ask"></div><div id="q"></div><div class="dock"><button type="button" class="btn alt" id="pv">'+I('left',S.prev)+'</button><button type="button" class="mb" id="mb" aria-expanded="false">'+ic('grid')+'<span><b></b>'+S.map+'</span></button><button type="button" class="btn" id="nx">'+I('right',S.nextS)+'</button></div><div class="shade" id="shade"></div><section class="map" id="map" aria-label="'+S.map+'"><button type="button" class="mc" id="mc" aria-label="'+S.close+'"></button><p class="ac"></p><div class="cells">'+qs.map(function(q,i){return (i===0||qs[i-1].l!==q.l?'<i class="gap">'+S.levels[q.l]+'</i>':'')+'<button type="button" data-i="'+i+'">'+(i+1)+'</button>'}).join('')+'</div><p class="acts"><button type="button" class="btn alt" id="blank">'+I('blank',S.toBlank)+'</button><button type="button" class="btn alt" id="fin">'+I('flag',S.finishMock)+'</button></p></section></div>';
   var fresh=m.fresh;delete m.fresh;if(!m.qt)m.qt=Date.now();put('mock',m);
   if(m.end)runClock(el('tm'),m,{fresh:fresh,lab:S.thisQ,used:function(n){return n-(m.qt||n)},up:function(){finish(true)}});
   var cells=$app.querySelectorAll('.cells button');
@@ -313,20 +369,21 @@ function finish(up){
   TS.log.act('finish exam');  var m=get('mock');if(!m)return;stopClock();keys=null;var s=0;
   m.ids.forEach(function(id,i){var q=byId[id];if(!q)return;var a=m.ans[i]==null?null:m.ord[i][m.ans[i]],ok=a===rightIdx(q);if(ok)s+=q.l;if(a!=null)record(q,ok)});
   m.done=1;m.up=up?1:0;m.score=s;m.used=Math.max(1,Math.round((Math.min(Date.now(),m.end||Infinity)-m.start)/60000));put('mock',m);
-  var h=get('hist',[]);h.push({d:Date.now(),s:s,k:m.kind});put('hist',h.slice(-30));
+  var h=get('hist',[]);var e={d:Date.now(),s:s,k:m.kind};if(m.kind==='par'){e.m=maxOf(m);e.p=m.ps||[]}h.push(e);put('hist',h.slice(-30));
   if(location.hash==='#/mock/result')mockResult();else location.replace('#/mock/result');
 }
 function mockResult(){
   var m=get('mock');if(!m||!m.done){location.hash='#/mock';return}
-  header('mock');var lv=[0,[0,0],[0,0],[0,0]],sc={},list=[];
-  m.ids.forEach(function(id,i){var q=byId[id];if(!q)return;var a=m.ans[i]==null?null:m.ord[i][m.ans[i]],ok=a===rightIdx(q);lv[q.l][1]++;if(ok)lv[q.l][0]++;var k=secOf[q.p];sc[k]=sc[k]||[0,0,{}];sc[k][1]++;if(ok)sc[k][0]++;else sc[k][2][q.p]=(sc[k][2][q.p]||0)+1;list.push([q,m.ord[i],a,i+1,ok])});
+  header('mock');var lv=[0,[0,0],[0,0],[0,0]],sc={},pc={},list=[],par=m.kind==='par';
+  m.ids.forEach(function(id,i){var q=byId[id];if(!q)return;var a=m.ans[i]==null?null:m.ord[i][m.ans[i]],ok=a===rightIdx(q);lv[q.l][1]++;if(ok)lv[q.l][0]++;var c=pc[q.p]=pc[q.p]||[0,0];c[1]++;if(ok)c[0]++;var k=secOf[q.p];sc[k]=sc[k]||[0,0,{}];sc[k][1]++;if(ok)sc[k][0]++;else sc[k][2][q.p]=(sc[k][2][q.p]||0)+1;list.push([q,m.ord[i],a,i+1,ok])});
   var weak=[];Object.keys(sc).forEach(function(k){Object.keys(sc[k][2]).forEach(function(p){weak.push([+p,sc[k][2][p]])})});weak.sort(function(a,b){return b[1]-a[1]||a[0]-b[0]});
-  show('<h1>'+S.result+'</h1><div class="score"><b>'+m.score+'</b><span>'+S.resOf+'</span></div>'+(m.up?'<p class="hint">'+S.resTimeUp+'</p>':'')+(m.mins?'<p class="hint">'+f(S.usedTime,{n:m.used})+'</p>':'')+
-  '<div class="cols"><section><h2>'+S.resLv+'</h2>'+[1,2,3].map(function(l){return bar(S.levels[l],lv[l][0],lv[l][1])}).join('')+'</section><section><h2>'+S.resSec+'</h2>'+TS.sections.map(function(s,k){return sc[k]?bar(s.t,sc[k][0],sc[k][1]):''}).join('')+'</section></div>'+
+  show('<h1>'+S.result+'</h1><div class="score"><b>'+m.score+'</b><span>'+f(S.resOf,{n:maxOf(m)})+'</span></div>'+(m.up?'<p class="hint">'+S.resTimeUp+'</p>':'')+(m.mins?'<p class="hint">'+f(S.usedTime,{n:m.used})+'</p>':'')+
+  '<div class="cols"><section><h2>'+S.resLv+'</h2>'+[1,2,3].map(function(l){return lv[l][1]?bar(S.levels[l],lv[l][0],lv[l][1]):''}).join('')+'</section><section><h2>'+(par?S.resPar:S.resSec)+'</h2>'+TS.sections.map(function(s,k){return !sc[k]?'':par?s.p.map(function(p){var c=pc[p.n];return c?bar(parLabel(p.n)+p.t,c[0],c[1]):''}).join(''):bar(s.t,sc[k][0],sc[k][1])}).join('')+'</section></div>'+
   (weak.length?'<h2>'+S.resWeak+'</h2><ul class="weak">'+weak.slice(0,6).map(function(w){return '<li><a href="#/topics/'+w[0]+'">'+I('topics',parLabel(w[0])+esc(pars[w[0]].t))+ic('right')+'</a></li>'}).join('')+'</ul>':'')+
-  '<h2 class="rvh">'+S.review+' <button type="button" class="btn alt" id="ow">'+I('x',S.onlyWrong)+'</button></h2><div class="rev" id="rev">'+list.map(function(x){return revItem(x[0],x[1],x[2],x[3])}).join('')+'</div><p class="acts"><button type="button" class="btn" id="nm">'+I('repeat',S.newMock)+'</button></p>','res');
+  '<h2 class="rvh">'+S.review+' <button type="button" class="btn alt" id="ow">'+I('x',S.onlyWrong)+'</button></h2><div class="rev" id="rev">'+list.map(function(x){return revItem(x[0],x[1],x[2],x[3])}).join('')+'</div><p class="acts">'+(par?'<button type="button" class="btn" id="pa">'+I('repeat',S.samePar)+'</button>':'')+'<button type="button" class="btn'+(par?' alt':'')+'" id="nm">'+(par?I('mock',S.newMock):I('repeat',S.newMock))+'</button></p>','res');
   el('ow').onclick=function(){var r=el('rev').classList.toggle('ow');this.innerHTML=r?I('list',S.showAll):I('x',S.onlyWrong)};
   el('nm').onclick=function(){put('mock',null);location.hash='#/mock'};
+  if(el('pa'))el('pa').onclick=function(){var x=parMock((m.ps||[]).filter(function(p){return byPar[p]}),m.ids.length,m.mins,m.ids);if(!x.ids.length)return;put('mock',x);location.hash='#/mock/run'};
 }
 function bar(t,a,b){return '<div class="br"><span>'+esc(t)+'</span><em>'+a+' / '+b+'</em><div><i style="width:'+100*a/b+'%"></i></div></div>'}
 /* ---------- essays ---------- */
@@ -415,7 +472,7 @@ function me(){
 }
 function report(){header('');show('<h1>'+S.rep.T+'</h1><div id="rp"></div>');TS.report(el('rp'),{close:function(){if(history.length>1)history.back();else location.hash='#/'}})}
 /* newer progress came from another device: show it, but never under the hands of someone who is answering */
-TS.refresh=function(){stats=get('stats',{});if(!/^#\/(practice|mock\/run)/.test(location.hash)&&!/^(INPUT|SELECT)$/.test((document.activeElement||{}).tagName))route()};
+TS.refresh=function(){stats=get('stats',{});if(!/^#\/(practice|mock\/(run|pick))/.test(location.hash)&&!/^(INPUT|SELECT)$/.test((document.activeElement||{}).tagName))route()};
 function nf(){header('');show('<h1>'+S.nf+'</h1><p><a class="btn alt" href="#/">'+I('home',S.home)+'</a></p>')}
 /* ---------- routes ---------- */
 function route(){
@@ -423,7 +480,7 @@ function route(){
   if(!h[0])home();
   else if(h[0]==='topics')h[1]?setup(h[1]):topics();
   else if(h[0]==='practice')practice(h[1]==='all'?1:0);
-  else if(h[0]==='mock')h[1]==='run'?mockRun():h[1]==='result'?mockResult():mockHome();
+  else if(h[0]==='mock')h[1]==='run'?mockRun():h[1]==='pick'?mockPick():h[1]==='result'?mockResult():mockHome();
   else if(h[0]==='essay'&&TS.works)h[1]?essay(h[1]):essayHome();
   else if(h[0]==='open'&&TS.open)openQ();
   else if(h[0]==='terms'&&TS.terms.length)terms();
