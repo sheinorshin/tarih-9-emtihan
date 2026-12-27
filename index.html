@@ -11,28 +11,92 @@
 <meta property="og:url" content="https://sheinorshin.github.io/tarih-9-emtihan/">
 <meta name="theme-color" content="#f3ecdf">
 <meta name="color-scheme" content="only light">
+<script>
+var TS={conf:{"id":"t9","v":17,"grade":"9","mail":"t9.sheinorshin.github.io","apiKey":"AIzaSyA1MrLwT-vuujAW0ZbMHa8xLPvji3_ijpA","db":"https://bokey-ordasy-default-rtdb.europe-west1.firebasedatabase.app","essays":1,"data":"data.bin?v=17","app":"js/app.js?v=17"},still:function(){return !!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)}};
+/* Runs before everything else, so that a crash of any other file is seen too. Writes down errors of the page, never what a pupil typed:
+   no passwords, tokens, logins or names, no quoted text, no Kazakh or Russian words, no addresses (file names only, everything after "?" is cut). */
+TS.log=(function(W){
+'use strict';
+var C=TS.conf,K=C.id+'.log',V=C.v,acts=[],sess=0,busy=false,timer=null,MAX={rep:20,err:30,box:40},L={q:'',m:'',page:'',who:null,hide:[]};
+function rd(){try{return JSON.parse(localStorage.getItem(K))||{}}catch(e){return {}}}
+var st=rd();if(st.v!==V)st={v:V,f:{},Q:st.Q||[]};
+function save(){try{localStorage.setItem(K,JSON.stringify(st))}catch(e){}}
+function hash(s){var x=2166136261;for(var i=0;i<s.length;i++){x^=s.charCodeAt(i);x=Math.imul(x,16777619)>>>0}return x.toString(36)}
+function clean(s,n){
+  s=String(s==null?'':s);if(/JSON/.test(s))s=s.split(/["'«“,]/)[0]+' (JSON)';
+  s=s.replace(/\b[a-z][a-z0-9+.-]{2,20}:\/{2,3}[^\s)"'<>]*/gi,function(u){var e=u.match(/(:\d+){1,2}$/),p=u.replace(/(:\d+){1,2}$/,'').split(/[?#]/)[0].split('/').pop();return (/^[\w-]+\.(js|css|bin|woff2|svg|html|txt)$/.test(p)?p:'page')+(e?e[0]:'')})
+   .replace(/[?&][\w.%-]+=[^\s&)]*/g,'').replace(/[\w.+-]+@(?![\w-]+\.js\b|page\b)[\w-]+(\.[\w-]+)+/g,'@')
+   .replace(/"[^"]*"|'[^']*'|«[^»]*»|“[^”]*”|`[^`]*`/g,function(q,i,all){return /^.[A-Za-z_$][\w$.]{0,23}.$/.test(q)&&/(reading|setting|property|evaluating|token|execute)\s$/i.test((typeof i==='number'?all.slice(0,i):''))?q:'"…"'})
+   .replace(/[\u0400-\u04ff][\u0400-\u04ff\s.,-]*/g,'…').replace(/[A-Za-z0-9_\-+\/=]{28,}/g,'…');
+  L.hide.forEach(function(h){if(h&&h.length>2)s=s.split(h).join('…')});
+  return s.replace(/[\u0000-\u0009\u000b-\u001f]/g,' ').slice(0,n);
+}
+function page(){var h=location.hash;return L.page||(/^#\/[\w\/-]*$/.test(h)?h.slice(0,40):'#/')}
+function browser(){var u=navigator.userAgent,m=u.match(/(SamsungBrowser|YaBrowser|OPR|EdgA?|Firefox|FxiOS|CriOS)\/(\d+)/)||u.match(/(Chrome)\/(\d+)/)||u.match(/Version\/(\d+)[^]*?(Safari)/)||['','?',''];if(m[2]==='Safari')m=[0,'Safari',m[1]];
+  return (m[1]+' '+m[2]+' '+(/Android/.test(u)?'Android':/iPhone|iPad/.test(u)?'iOS':/Windows/.test(u)?'Windows':/Mac/.test(u)?'Mac':/Linux/.test(u)?'Linux':'')).slice(0,40)}
+function base(){return {p:page(),m:L.m,q:L.q,b:browser(),w:innerWidth+'x'+innerHeight,v:V,n:navigator.onLine!==false}}
+function err(kind,msg,o){try{
+  o=o||{};var e=clean(msg,200),l=clean(o.l,60),f=hash(kind+'|'+e.replace(/\d+/g,'0')+'|'+l.split(':')[0]),s=st.f[f];
+  if(s){s.c++;if([2,5,20,100].indexOf(s.c)<0)return save();if(!s.r)return save();s.r.c=s.c;if(!st.Q.some(function(x){return x.f===f}))st.Q.push({k:'err',f:f});save();return later(3000)}
+  if(++sess>5)return;
+  var r=base();r.z=kind;r.f=f;r.e=e;r.l=l;r.s=clean(o.s,600);r.a=acts.slice(-5).join(', ').slice(0,120);r.c=1;if(o.q)r.q=o.q;
+  st.f[f]={c:1,r:r};if(st.Q.length<10)st.Q.push({k:'err',f:f});save();later(3000);
+}catch(x){}}
+/* a pupil's own words: the only text that is sent as written */
+function rep(z,x,q,o,m){var r=base();r.z=z;r.x=String(x||'').replace(/[\u0000-\u0009\u000b-\u001f]/g,' ').trim().slice(0,500);r.q=q||'';r.o=o==null?'':String(o);r.m=m||'';
+  if(st.Q.length>=15)return Promise.resolve('full');var it={k:'rep',r:r,id:Date.now()};st.Q.push(it);save();return flush().then(function(){return it.full?'full':st.Q.indexOf(it)>=0?'later':'ok'})}
+function put(path,tok,v){return fetch(C.db+'/sites/'+C.id+'/'+path+'.json?'+(C.ns?'ns='+C.ns+'&':'')+(tok?'auth='+encodeURIComponent(tok):''),v===undefined?{}:{method:'PUT',body:JSON.stringify(v)}).then(function(r){if(r.ok)return r.json();var e=new Error('x');e.no=r.status===401||r.status===403||r.status===400;throw e})}
+/* reports and errors have numbered places in the database: the first free one is taken; with no free place the entry is dropped */
+function place(kind,rec,who,s){
+  var b=JSON.parse(JSON.stringify(rec));b.d={'.sv':'timestamp'};
+  if(!who){for(var k in b)if(b[k]==='')delete b[k];var t=0;return (function go(){var n=Math.floor(Math.random()*MAX.box);return put('box/'+n,null,b).catch(function(e){if(!e.no)throw e;if(++t>5)return 'full';return go()})})()}
+  return who.token().then(function(tok){
+    if(s&&s.n!=null&&s.u===who.u)return put(kind+'/'+who.u+'/'+s.n,tok,b);
+    return put(kind+'/'+who.u,tok).then(function(a){a=a||{};var n=0;while(a[n])n++;if(n>=MAX[kind])return 'full';return put(kind+'/'+who.u+'/'+n,tok,b).then(function(){if(s){s.n=n;s.u=who.u}})});
+  });
+}
+function flush(){
+  if(busy)return busy;if(!st.Q.length||navigator.onLine===false)return Promise.resolve();
+  var it=st.Q[0],s=it.k==='err'?st.f[it.f]:null,rec=s?s.r:it.r;if(!rec){st.Q.shift();save();return flush()}
+  var who=L.who&&L.who();if(s&&s.c>1&&(!who||s.u!==who.u)&&s.sent){st.Q.shift();save();return flush()}
+  return busy=place(it.k,rec,who,s).then(function(x){busy=false;if(x==='full')it.full=1;if(s)s.sent=1;st.Q.splice(st.Q.indexOf(it),1);save();return flush()},function(e){busy=false;
+    /* refused for good: not tried for ever */
+    if(e.no&&(it.t=(it.t||0)+1)>2){st.Q.splice(st.Q.indexOf(it),1);it.full=1}save();if(st.Q.length)later(60000)});
+}
+function later(ms){clearTimeout(timer);timer=setTimeout(flush,ms)}
+W.addEventListener('error',function(e){var t=e.target;
+  if(t&&t!==W&&t.tagName){var u=t.src||t.href||'';if(navigator.onLine!==false&&u)err('load',t.tagName.toLowerCase()+' '+u);return}
+  if(!e.message||/^Script error\.?$/.test(e.message)||/extension:\/\//.test(e.filename||'')||/ResizeObserver loop/.test(e.message))return;
+  err('js',e.message,{l:(e.filename||'')+':'+(e.lineno||0)+':'+(e.colno||0),s:e.error&&e.error.stack});
+},true);
+W.addEventListener('unhandledrejection',function(e){var r=e.reason;if(r&&(r.kind==='net'||r.name==='AbortError'))return;err('promise',r&&r.message||typeof r,{s:r&&r.stack,l:r&&r.stack&&(String(r.stack).match(/https?:[^\s)]+/)||[''])[0]})});
+W.addEventListener('online',function(){later(1500)});
+/* nothing on the screen eight seconds after the page was opened */
+W.addEventListener('load',function(){setTimeout(function(){if(document.hidden||navigator.onLine===false)return;var a=document.getElementById('app');if(!a||!a.innerText.trim()||a.querySelector('[data-load]'))err('blank',a&&a.querySelector('[data-load]')?'still loading after 8 s':'empty after 8 s')},8000);later(4000)});
+L.err=err;L.rep=rep;L.act=function(a){acts.push(a);if(acts.length>8)acts.shift()};L.flush=flush;L.clean=clean;return L;
+})(window);
+
+try{var s=JSON.parse(localStorage.getItem('t9.set')||'{}');if(s.dark)document.documentElement.classList.add('dark');if(s.size)document.documentElement.setAttribute('data-size',s.size)}catch(e){}
+</script>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/literata-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/onest-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/fonts.css?v=16">
-<link rel="stylesheet" href="css/site.css?v=16">
-<link rel="stylesheet" href="css/colour.css?v=16">
-<script>
-var TS={conf:{"id":"t9","grade":"9","mail":"t9.sheinorshin.github.io","apiKey":"AIzaSyA1MrLwT-vuujAW0ZbMHa8xLPvji3_ijpA","db":"https://bokey-ordasy-default-rtdb.europe-west1.firebasedatabase.app","essays":1,"data":"data.bin?v=16","app":"js/app.js?v=16"},still:function(){return !!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)}};
-try{var s=JSON.parse(localStorage.getItem('t9.set')||'{}');if(s.dark)document.documentElement.classList.add('dark');if(s.size)document.documentElement.setAttribute('data-size',s.size)}catch(e){}
-</script>
+<link rel="stylesheet" href="css/fonts.css?v=17">
+<link rel="stylesheet" href="css/site.css?v=17">
+<link rel="stylesheet" href="css/colour.css?v=17">
 </head>
 <body>
 <header id="top"><div class="bar"><span class="brand">Тарих 9</span></div></header>
-<main id="app" tabindex="-1"><div class="in"><h1>Қазақстан тарихы емтиханына дайындық</h1><p class="sub">Сұрақтар жүктеліп жатыр…</p></div></main>
+<main id="app" tabindex="-1"><div class="in"><h1>Қазақстан тарихы емтиханына дайындық</h1><p class="sub" data-load>Сұрақтар жүктеліп жатыр…</p></div></main>
 <noscript><p class="in">Бұл сайтты пайдалану үшін браузерде JavaScript қосулы болуы керек.</p></noscript>
+<p class="rl"><a href="#/report">Қате туралы хабарлау</a><span>v17</span></p>
 <footer class="contact">
 <a href="mailto:sheinorshin@gmail.com">sheinorshin@gmail.com</a><br>·<br><a href="mailto:givencursemail@gmail.com">@givencursemail</a><br>·<br><a href="mailto:mailfortrashcontent@gmail.com">@mailfortrashcontent</a><br>
 <span>Contact for permission to use, copyright, or any communication purposes</span>
 </footer>
 <nav id="tabs" aria-label="Мәзір"></nav>
-<script src="js/ui.js?v=16"></script>
-<script src="js/clock.js?v=16"></script>
-<script src="js/account.js?v=16"></script>
+<script src="js/ui.js?v=17"></script>
+<script src="js/clock.js?v=17"></script>
+<script src="js/account.js?v=17"></script>
 </body>
 </html>
