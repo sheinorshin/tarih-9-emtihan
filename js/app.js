@@ -363,6 +363,8 @@ function mockRun(){
   el('fin').onclick=function(){sheet(false);askEnd()};el('qx').onclick=function(){if(m.end)ask(el('ask'),S.quitAsk,S.leave,S.noBack,function(){location.hash='#/mock'});else location.hash='#/mock'};
   on('.cells button','click',function(b){sheet(false);go(+b.dataset.i)});
   keys={pick:choose,next:function(){go(m.cur+1)},prev:function(){go(m.cur-1)}};
+  /* answers to this same test that came from the device it was started on */
+  TS.late=function(){var x=get('mock');if(location.hash!=='#/mock/run'||m.done||!x||!x.ans||x.start!==m.start)return;var n=0;x.ans.forEach(function(a,i){if(m.ans[i]==null&&a!=null){m.ans[i]=a;n=1}});if(n){put('mock',m);mark();paint()}};
   draw();
 }
 function finish(up){

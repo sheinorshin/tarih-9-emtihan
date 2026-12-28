@@ -51,7 +51,13 @@ var NM=(function(){
 })();
 /*NAMES END*/
 /* ---------- who is signed in ---------- */
-var me=rd('auth'),tok=null;try{LS.removeItem(ID+'-key')}catch(e){} /* me: {u: uid, r: refresh token, n: login, c: class, f: name} */
+var me=rd('auth'),tok=null;try{LS.removeItem(ID+'-key')}catch(e){} /* me: {u: uid, r: refresh token, n: login, c: class, f: name, d: a random name of this device's sign-in, on: 1 when the database has it} */
+function dev(){var a=new Uint8Array(8),t='';(window.crypto||{getRandomValues:function(a){for(var i=0;i<8;i++)a[i]=Math.random()*256}}).getRandomValues(a);for(var i=0;i<8;i++)t+=('0'+a[i].toString(16)).slice(-2);return t}
+if(me&&!me.d){me.d=dev();wr('auth',me)}
+/* another tab may have signed out or in again since: what it left there stays */
+function mine(z,m){return z.u===m.u&&(z.d===m.d||!z.d&&z.r===m.r)}
+function keepMe(m){var z=rd('auth');if(z&&mine(z,m))wr('auth',m)}
+var OUT=/^(off|gone|del|else)$/,leaving=false;
 function mail(n){return n+'@'+C.mail}
 function auth(what,body){return call(AUTH+'accounts:'+what+'?key='+C.apiKey,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}
 var asking=null;
@@ -59,10 +65,10 @@ function token(){
   if(tok&&Date.now()<tok.x)return Promise.resolve(tok.t);
   if(!me)return Promise.reject(err('gone'));
   return asking||(asking=call(TOK+'?key='+C.apiKey,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'grant_type=refresh_token&refresh_token='+encodeURIComponent(me.r)}).then(function(j){
-    asking=null;if(!me)throw err('gone');me.r=j.refresh_token;wr('auth',me);tok={t:j.id_token,x:Date.now()+(j.expires_in-120)*1000};return tok.t},function(e){asking=null;
+    asking=null;if(!me)throw err('gone');me.r=j.refresh_token;keepMe(me);tok={t:j.id_token,x:Date.now()+(j.expires_in-120)*1000};return tok.t},function(e){asking=null;
     if(e.kind==='net')throw e;if(/DISABLED/.test(e.message))throw err('off');if(/NOT_FOUND|INVALID|EXPIRED/.test(e.message))throw err('gone');LG.err('auth','token '+e.message);throw err('net',e.message)}));
 }
-function db(m,path,v,keep){return token().then(function(t){return call(C.db+'/sites/'+ID+'/'+path+'.json?'+(C.ns?'ns='+C.ns+'&':'')+'auth='+encodeURIComponent(t),{method:m,body:v===undefined?undefined:JSON.stringify(v),keepalive:!!keep}).catch(function(e){if(e.kind==='api')LG.err('db',m+' '+path.split('/')[0]+' '+e.code+' '+e.message);throw e})})}
+function db(m,path,v,keep,again){return token().then(function(t){return call(C.db+'/sites/'+ID+'/'+path+'.json?'+(C.ns?'ns='+C.ns+'&':'')+'auth='+encodeURIComponent(t),{method:m,body:v===undefined?undefined:JSON.stringify(v),keepalive:!!keep}).catch(function(e){if(e.kind==='denied'&&!again&&/expired/i.test(e.message)){tok=null;return db(m,path,v,keep,1)}if(e.kind==='api')LG.err('db',m+' '+path.split('/')[0]+' '+e.code+' '+e.message);throw e})})}
 var NOW={'.sv':'timestamp'};
 /* ---------- progress: kept on the device at once, sent to the account a moment later ---------- */
 var SLOT=['stats','hist','mock','run','runall'].concat(C.essays?['essay','open']:[]),meta={},mem={},timer=null,sending=null,onsync=function(){};
@@ -75,29 +81,30 @@ function saveMeta(){if(me)wr(pk('_'),meta)}
 var store=TS.store={
   dev:function(d){var v=rd('set');return v==null?d:v},setDev:function(v){wr('set',v)},
   get:function(k,d){var v=mem[k];return v==null?d:JSON.parse(JSON.stringify(v))},
-  put:function(k,v){mem[k]=v==null?null:JSON.parse(JSON.stringify(v));wr(pk(k),mem[k]);if(SLOT.indexOf(k)<0)return;var m=meta[k]=meta[k]||{};m.d=(m.d||0)+1;saveMeta();later(2500);store.onsync()},
+  put:function(k,v){if(leaving)return;mem[k]=v==null?null:JSON.parse(JSON.stringify(v));wr(pk(k),mem[k]);if(SLOT.indexOf(k)<0)return;var m=meta[k]=meta[k]||{};m.d=(m.d||0)+1;saveMeta();later(2500);store.onsync()},
   dirty:function(){return SLOT.some(function(k){return meta[k]&&meta[k].d})},
   onsync:onsync
 };
 function later(ms){clearTimeout(timer);timer=setTimeout(push,ms)}
-var wait=5000;
+var wait=5000,refused=0;
 function push(keep){
-  if(!me||sending)return sending||Promise.resolve();
+  if(!me||leaving||sending)return sending||Promise.resolve();
   var todo=SLOT.filter(function(k){return meta[k]&&meta[k].d});if(!todo.length)return Promise.resolve();
   var uid=me.u;
   /* someone may have answered on another device since: the versions are compared first, and joined if they differ */
   return sending=(keep?Promise.resolve():Promise.all(todo.map(function(k){return db('GET','data/'+uid+'/'+k+'/t').then(function(t){return t!==(meta[k].t||null)})})).then(function(x){if(x.indexOf(true)>=0)return pull(true)})).then(function(){
     if(!me||me.u!==uid)return;return Promise.all(todo.map(function(k){var n=meta[k].d,v=mem[k];return db('PUT','data/'+uid+'/'+k,{t:NOW,v:v==null?'':JSON.stringify(v)},keep).then(function(r){
-    if(!me||me.u!==uid)return;var m=meta[k];m.t=r.t;if(m.d===n)delete m.d;saveMeta()})}))}).then(function(){sending=null;wait=5000;store.onsync();if(store.dirty())later(1500)},function(e){sending=null;
-    if(e.kind==='off'||e.kind==='gone')return kick(e.kind);
-    if(e.kind==='denied')return check().then(function(){if(me)LG.err('save','refused though approved')});if(e.kind==='api')LG.err('save','not saved, code '+e.code);
+    if(!me||me.u!==uid)return;var m=meta[k];m.t=r.t;if(m.d===n)delete m.d;saveMeta()})}))}).then(function(){sending=null;wait=5000;refused=0;store.onsync();if(store.dirty())later(1500)},function(e){sending=null;
+    if(OUT.test(e.kind))return kick(e.kind);
+    /* refused: no access any more, or signed in on another device since (both are told by check); otherwise it goes again */
+    if(e.kind==='denied')return check().then(function(ok){if(!ok||!me)return;if(refused++===1)LG.err('save','refused though approved');later(refused<2?300:60000)});if(e.kind==='api')LG.err('save','not saved, code '+e.code);
     wait=Math.min(wait*2,120000);later(wait);store.onsync()});
 }
 /* two devices answered in between: for every question the entry with more answers stays, test results are joined, a run is the newest one from this device */
 function merge(k,a,b){
   if(k==='stats'){var o={},i;for(i in b)o[i]=b[i];for(i in a)if(!o[i]||a[i][0]>=o[i][0])o[i]=a[i];return o}
   if(k==='hist'){var s={};return (b||[]).concat(a||[]).filter(function(x){return s[x.d]?false:(s[x.d]=1)}).sort(function(x,y){return x.d-y.d}).slice(-30)}
-  if(k==='essay'||k==='open'){var e={},n;for(n in b)e[n]=b[n];for(n in a)if(a[n]&&(a[n].t||a[n].m||typeof a[n]==='string'))e[n]=a[n];return e}
+  if(k==='essay'||k==='open')return join(k,a,b);
   return a;
 }
 function pull(inside){
@@ -109,9 +116,74 @@ function pull(inside){
       mem[k]=v;wr(pk(k),v);m.t=x.t;ch=true});
     saveMeta();if(ch&&TS.refresh)TS.refresh();if(store.dirty()&&!inside)later(300);store.onsync()});
 }
+/* ---------- one account, one device at a time ----------
+   sites/<t>/on/<uid> names the account's current sign-in: a = when it signed in (the login service writes that into the token and a refresh keeps it), d = this device's own random name.
+   The rules let only a later sign-in take its place, and give the key and the answers only to the current one. */
+function since(t){try{return JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).auth_time||0}catch(e){return 0}}
+function claim(){
+  var m=me,at=0;
+  function look(again){return token().then(function(t){at=since(t);return db('GET','on/'+m.u)}).then(function(o){
+    if(o&&(o.d===m.d||o.a===at&&!fresh1)){if(!m.on||o.d!==m.d){var was={u:m.u,d:m.d,r:m.r},z=rd('auth');m.on=1;m.d=o.d;if(z&&mine(z,was))wr('auth',m)}return}
+    if(o)throw err(o.a===at?'same':'else');if(m.on&&!again){m.on=0;return take()}},
+    /* rules of before: they know nothing of this place */
+    function(e){if(e.kind!=='denied')throw e})}
+  function take(){return token().then(function(t){at=since(t);return db('PUT','on/'+m.u,{a:at,d:m.d})}).then(function(){m.on=1;keepMe(m)},function(e){if(e.kind!=='denied')throw e;return look(1)})}
+  return m.on?look():take();
+}
+/* the account was opened on another device. What it hasn't got yet is left for that device in 'late' (also the answers of other tabs of this browser);
+   a copy stays here for this account's next sign-in, marked when it has been delivered */
+function leave(){
+  try{document.activeElement.blur()}catch(e){}
+  var l={},n=0,u=me.u,k9=pk('late'),old=rd(k9)||{},tab=rd(pk('_'))||{};
+  SLOT.forEach(function(k){var v=meta[k]&&meta[k].d?mem[k]:null,x=tab[k]&&tab[k].d?rd(pk(k)):null,y=null;try{y=old[k]?JSON.parse(old[k]):null}catch(e){}
+    [x,y].forEach(function(o){if(o!=null)v=safe(k,v,o)});if(v!=null){l[k]=JSON.stringify(v);n=1}});
+  leaving=true;clearTimeout(timer);clearTimeout(lookT);if(!n)return Promise.resolve();wr(k9,l);
+  return token().then(function(t){return db('PUT','late/'+u+'/'+since(t),l)}).then(function(){l.sent=1;wr(k9,l);return db('PUT','on/'+u+'/l',NOW)}).catch(function(){});
+}
+/* mine: as it stands here; x: what the other device left. Nothing that was written or answered is dropped, and joining the same thing twice changes nothing */
+function join(k,mine,x){
+  if(mine==null)return x;if(x==null)return mine;var i,o;
+  if(k==='mock'||k==='run'||k==='runall'){
+    if(!Array.isArray(x.ans))return mine;if(!Array.isArray(mine.ans))return x;
+    var one=k==='mock'?mine.start===x.start:String(mine.ids)===String(x.ids)&&String(mine.ord)===String(x.ord);
+    if(one&&mine.done)return mine;
+    if(one){o=JSON.parse(JSON.stringify(mine));x.ans.forEach(function(a,i){if(o.ans[i]==null&&a!=null)o.ans[i]=a});if(k!=='mock'&&x.i>o.i)o.i=x.i;return o}
+    return mine.done&&!x.done?x:mine}
+  if(k!=='essay'&&k!=='open')return merge(k,mine,x);
+  function text(a,b){a=a||'';b=b||'';if(!b||a.indexOf(b)>=0)return a;if(b.indexOf(a)>=0)return b;return a+b.split(/\n+/).filter(function(p){return p.trim()&&a.indexOf(p)<0}).map(function(p){return '\n\n'+p}).join('')}
+  o=JSON.parse(JSON.stringify(mine));for(i in x){var a=o[i],b=x[i];if(a==null)o[i]=b;else if(typeof b==='string')o[i]=text(a,b);else if(b){a.t=text(a.t,b.t);if(b.m&&!(a.m&&a.m.some(Boolean)))a.m=b.m}}
+  return o;
+}
+function safe(k,a,b){try{return join(k,a,b)}catch(e){LG.err('save','join '+k);return a==null?b:a}}
+var heard=0,todo=true,fresh1=false;
+function absorb(){
+  if(!me||leaving||writing())return Promise.reject(err('later'));var uid=me.u;
+  return db('GET','late/'+uid).catch(function(e){if(e.kind==='denied')return null;throw e}).then(function(r){
+    if(!me||me.u!==uid||leaving||writing())throw err('later');
+    var L=[],id=Object.keys(r||{}),own=rd(pk('late')),aside=null;id.forEach(function(a){L.push(r[a])});if(own&&!own.sent)L.push(own);if(!L.length){if(own)wr(pk('late'),null);return}
+    L.forEach(function(l){SLOT.forEach(function(k){if(typeof l[k]!=='string')return;var v=null;try{v=JSON.parse(l[k])}catch(e){}if(v==null)return;var j=safe(k,mem[k],v);
+      /* another unfinished exam: it waits here until this one is over */
+      if(k==='mock'&&j&&v.start!==j.start&&!v.done&&!j.done)aside={mock:l[k]};
+      if(JSON.stringify(j)!==JSON.stringify(mem[k]))store.put(k,j)})});
+    wr(pk('late'),aside);if(TS.refresh)TS.refresh();if(TS.late)TS.late();
+    /* taken away there only when the account has it */
+    return Promise.resolve(sending).catch(function(){}).then(function(){return push()}).then(function(){if(me&&!store.dirty())return Promise.all(id.map(function(a){return db('DELETE','late/'+uid+'/'+a)}));throw err('net')});
+  }).then(function(){todo=false});
+}
+/* is this device still the current one: soon after the start, then once a minute while the page is on the screen */
+var lookT=null,lookN=0,lookD=0;
+function watch(){clearTimeout(lookT);if(me&&!leaving)lookT=setTimeout(function(){turn()},lookN<3?12000:60000)}
+function writing(){return /^#\/(essay\/|open)/.test(location.hash)}
+function turn(){
+  clearTimeout(lookT);if(!me||leaving||document.hidden)return Promise.resolve();lookD=Date.now();lookN++;
+  return db('GET','on/'+me.u).then(function(o){if(!me)return;
+    if(!o||o.d!==me.d)return check();
+    if((todo||(o.l||0)!==heard)&&!writing())return absorb().then(function(){heard=o.l||0},function(){})
+  }).catch(function(e){if(OUT.test(e.kind))kick(e.kind)}).then(watch);
+}
 function flush(){if(store.dirty()&&!sending){clearTimeout(timer);push(true)}}
-document.addEventListener('visibilitychange',function(){if(!me||!TS.refresh)return;if(document.hidden)flush();else if(Date.now()-seen>60000){seen=Date.now();pull().catch(function(){})}});
-window.addEventListener('pagehide',flush);window.addEventListener('online',function(){if(me&&TS.refresh)push()});
+document.addEventListener('visibilitychange',function(){if(!me||!TS.refresh)return;if(document.hidden)return flush();(Math.abs(Date.now()-lookD)>10000?turn():Promise.resolve()).then(function(){if(me&&!leaving&&Math.abs(Date.now()-seen)>60000){seen=Date.now();return pull()}}).catch(function(){})});
+window.addEventListener('pagehide',flush);window.addEventListener('online',function(){if(me&&TS.refresh){turn();push()}});
 var seen=0;
 /* ---------- opening the questions ---------- */
 function un64(s){s=atob(s);var a=new Uint8Array(s.length);for(var i=0;i<a.length;i++)a[i]=s.charCodeAt(i);return a}
@@ -125,9 +197,9 @@ function enter(){
   var uid=me.u;
   var row=null;return db('GET','users/'+uid).then(function(u){row=u;
     if(!u){return db('GET','ok/'+uid).then(function(x){if(x==='x')throw err('del')}).then(function(){return db('PUT','users/'+uid,{n:me.n,f:me.f||me.n,c:me.c||C.grade,r:NOW,v:NOW})})}
-    if(u.c!==me.c||u.f!==me.f){me.c=u.c;me.f=u.f;wr('auth',me)}
+    if(u.c!==me.c||u.f!==me.f){me.c=u.c;me.f=u.f;keepMe(me)}
     if(Date.now()-u.v>600000)db('PUT','users/'+uid+'/v',NOW).catch(function(){});
-  }).then(allowed).then(function(){return tidy(row)}).then(function(){return db('GET','key')}).then(function(k){if(!k)throw err('nokey');wr('key',k);return k});
+  }).then(allowed).then(claim).then(function(){return tidy(row)}).then(function(){return db('GET','key')}).then(function(k){if(!k)throw err('nokey');wr('key',k);return k});
 }
 /* accounts made with a full name: their own page asks once for the short form and writes the pupil's own row. Switched off: only a site whose CONF has tidy:1 does it */
 function tidy(u){
@@ -139,12 +211,12 @@ function tidy(u){
     $app.className='gate';$app.innerHTML='<div class="in"><section class="hero"><h1>'+S.shortT+'</h1></section><div class="gbox one"><form id="gf" novalidate>'+fields(g.cls)+'<p class="gm" id="gm" role="alert"></p><p><button class="btn" type="submit">'+ic('go')+'<span>'+S.save+'</span></button></p></form></div></div>';
     var q=function(i){return document.getElementById(i)},busy=false;wire();q('gf0').value=g.first;q('gl').value=g.letter;q('gc').value=g.cls;window.scrollTo(0,0);
     q('gf').onsubmit=function(e){e.preventDefault();if(busy)return;var x=read();if(!x)return;busy=true;say(S.busy,'',1);
-      db('PATCH','users/'+uid,{f:x.f,c:x.c}).then(function(){me.f=x.f;me.c=x.c;done();hideNames();$app.className='';$app.innerHTML='<div class="in"><p class="sub">'+S.busy+'</p></div>';next()},function(e){busy=false;if(/^(off|gone|del)$/.test(e.kind))return kick(e.kind);say(e.kind==='net'?S.eNet:S.eElse)})};
+      db('PATCH','users/'+uid,{f:x.f,c:x.c}).then(function(){me.f=x.f;me.c=x.c;done();hideNames();$app.className='';$app.innerHTML='<div class="in"><p class="sub">'+S.busy+'</p></div>';next()},function(e){busy=false;if(OUT.test(e.kind))return kick(e.kind);say(e.kind==='net'?S.eNet:S.eElse)})};
   });
 }
 /* the owner's answer: 'y' yes, 'n' no, nothing yet = waiting */
 function allowed(){return db('GET','ok/'+me.u).then(function(x){if(x!=='y')throw err(x==='n'?'no':x==='x'?'del':'wait')})}
-function check(){return allowed().catch(function(e){if(e.kind==='del')return kick('del');if(e.kind==='no'||e.kind==='wait')shut()})}
+function check(){return allowed().then(claim).then(function(){return true},function(e){if(OUT.test(e.kind))kick(e.kind);else if(e.kind==='no'||e.kind==='wait')shut();return false})}
 /* access was taken away: the key goes, the account stays and shows where it stands */
 function shut(){wr('key',null);location.hash='';location.reload()}
 function hideNames(){LG.hide=me?[me.n].concat(String(me.f||'').split(' ')):[]}
@@ -156,13 +228,15 @@ function start(){
   net.catch(function(){});
   /* a known device opens even without a connection; a closed or deleted account does not stay open */
   return have.then(function(){
-    var p=net.then(pull);p.catch(function(e){if(/^(off|gone|del)$/.test(e.kind))kick(e.kind);if(e.kind==='denied')check();if(e.kind==='no'||e.kind==='wait')shut()});
+    var p=net.then(function(){return pull()}).then(function(){absorb().catch(function(){});watch()});p.catch(function(e){if(OUT.test(e.kind))return kick(e.kind);if(e.kind==='net')watch();if(e.kind==='denied')check();if(e.kind==='no'||e.kind==='wait')shut()});
     return Promise.race([p.catch(function(){}),new Promise(function(r){setTimeout(r,2500)})]);
-  }).then(function(){if(!me)return;seen=Date.now();document.documentElement.classList.remove('out');LG.page='';return app()});
+  }).then(function(){if(!me||leaving)return;fresh1=false;seen=Date.now();document.documentElement.classList.remove('out');LG.page='';return app()});
 }
 function forget(){
-  if(me){SLOT.concat('_','etimer').forEach(function(k){wr(pk(k),null)})}
-  me=null;tok=null;mem={};meta={};clearTimeout(timer);wr('auth',null);wr('key',null);
+  /* another tab of this browser has signed in again since: its login and answers stay */
+  var z=rd('auth'),its=me&&z&&!mine(z,me);
+  if(me&&!(its&&z.u===me.u)){SLOT.concat('_','etimer').forEach(function(k){wr(pk(k),null)})}
+  me=null;tok=null;mem={};meta={};clearTimeout(timer);if(!its){wr('auth',null);wr('key',null)}return its;
 }
 function state(no){
   LG.page=no?'no access':'waiting';hideNames();
@@ -171,13 +245,18 @@ function state(no){
   $app.querySelector('.card b').textContent=me.f||me.n;$app.querySelector('.card span').textContent=me.c+' '+TS.s.klass+', '+me.n;
   document.getElementById('so').onclick=function(){stop();forget();location.reload()};
   /* asks again by itself while the page is on the screen: often at first, then once a minute */
-  function look(){clearTimeout(t);if(document.hidden||!me)return;allowed().then(function(){stop();return start()}).catch(function(e){if(/^(off|gone|del)$/.test(e.kind))return kick(e.kind);if(e.kind==='no'&&!no||e.kind==='wait'&&no){stop();return state(!no)}n++;if(me)t=setTimeout(look,n<30?10000:60000)})}
+  function look(){clearTimeout(t);if(document.hidden||!me)return;allowed().then(function(){stop();return start()}).catch(function(e){if(e.kind==='same')e.kind='else';if(OUT.test(e.kind))return kick(e.kind);if(e.kind==='no'&&!no||e.kind==='wait'&&no){stop();return state(!no)}n++;if(me)t=setTimeout(look,n<30?10000:60000)})}
   function stop(){clearTimeout(t);document.removeEventListener('visibilitychange',look)}
   document.addEventListener('visibilitychange',look);t=setTimeout(look,10000);
 }
 /* the owner deleted this account: its login goes too, so the pupil can register again */
 function erase(){var u=me&&me.u;return token().then(function(t){return auth('delete',{idToken:t}).then(function(){return call(C.db+'/sites/'+ID+'/ok/'+u+'.json?'+(C.ns?'ns='+C.ns+'&':'')+'auth='+encodeURIComponent(t),{method:'DELETE'})})}).catch(function(){})}
-function kick(why){if(why==='del'&&me)return erase().then(function(){forget();wr('known',null);wr('why','del');location.hash='';location.reload()});forget();wr('why',why);location.hash='';location.reload()}
+function kick(why){
+  if(leaving)return;
+  if(why==='else'&&me){var m=me,q=leave();$app.innerHTML='<div class="in"><p class="sub">'+S.busy+'</p></div>';
+    return Promise.race([q,new Promise(function(r){setTimeout(r,6000)})]).then(function(){
+      if(!forget()){wr('why','else');wr('known',1)}location.hash='';location.reload()})}
+  if(why==='del'&&me)return erase().then(function(){forget();wr('known',null);wr('why','del');location.hash='';location.reload()});forget();wr('why',why);location.hash='';location.reload()}
 TS.acc={user:function(){return me},signOut:function(){
   var done=function(){forget();location.hash='';location.reload()};clearTimeout(timer);
   /* last answers first, but nobody is held here by a bad connection */
@@ -231,14 +310,17 @@ function gate(tab,msg){
       if(N){if(!loginOk(n))return say(S.eLogin,'gn');x=read();if(!x)return;if(p.length<6)return say(S.eShort,'gp');if(p!==q('gq').value)return say(S.eSame,'gq')}
       else if(!loginOk(n)||!p)return say(n&&p?S.eBad:S.ePw,n?'gp':'gn');
       busy=true;say(S.busy,'',1);q('gf').querySelector('.btn').disabled=true;
-      auth(N?'signUp':'signInWithPassword',{email:mail(n),password:p,returnSecureToken:true}).then(function(j){
-        me={u:j.localId,r:j.refreshToken,n:n,c:x?x.c:'',f:x?x.f:''};if(N){me.old=1;me.s=1}tok={t:j.idToken,x:Date.now()+(j.expiresIn-120)*1000};wr('auth',me);return start()
-      }).catch(function(x){
+      var go=function(up){return auth(up?'signUp':'signInWithPassword',{email:mail(n),password:p,returnSecureToken:true}).then(function(j){
+        me={u:j.localId,r:j.refreshToken,d:dev(),n:n,c:x?x.c:'',f:x?x.f:''};if(N){me.old=1;me.s=1}tok={t:j.idToken,x:Date.now()+(j.expiresIn-120)*1000};fresh1=true;wr('auth',me);return start()
+      }).catch(function(e){
+        /* two devices in the same second: the later one signs in once more */
+        if(e.kind!=='same')throw e;return new Promise(function(r){setTimeout(r,1100)}).then(function(){return go()})})};
+      go(N).catch(function(x){
         busy=false;if(x.kind==='wait'||x.kind==='no')return state(x.kind==='no');q('gf').querySelector('.btn').disabled=false;var m=x.message||'';
         if(/EMAIL_EXISTS/.test(m))return say(S.eTaken,'gn');if(/WEAK_PASSWORD/.test(m))return say(S.eShort,'gp');
         if(/INVALID_LOGIN|INVALID_PASSWORD|EMAIL_NOT_FOUND|INVALID_EMAIL/.test(m))return say(S.eBad,'gp');
         if(/TOO_MANY|QUOTA/.test(m)){LG.err('auth',(N?'register ':'sign in ')+m.split(' ')[0]);return say(S.eMany)}if(x.kind==='off'||/DISABLED/.test(m)){forget();return say(S.eOff)}
-        if(x.kind==='net')return say(S.eNet);if(x.kind==='del')return kick('del');LG.err('auth',(N?'register ':'sign in ')+(x.code||'')+' '+x.kind+' '+m);say(S.eElse);
+        if(x.kind==='net')return say(S.eNet);if(x.kind==='del'||x.kind==='else')return kick(x.kind);LG.err('auth',(N?'register ':'sign in ')+(x.code||'')+' '+x.kind+' '+m);say(S.eElse);
       });
     };
   }
@@ -285,9 +367,12 @@ function inflate(a){
 /* ---------- go ---------- */
 var why=rd('why');wr('why',null);
 if(me&&sub){bin().catch(function(){});start().catch(function(x){
-  if(/^(off|gone|del)$/.test(x.kind))return kick(x.kind);
+  if(OUT.test(x.kind))return kick(x.kind);
   if(x.kind==='wait'||x.kind==='no')return state(x.kind==='no');
   if(x.kind!=='net')LG.err('open',x.kind+' '+(x.code||''));var p=document.querySelector('#app .sub');if(p){p.removeAttribute('data-load');p.textContent=x.kind==='net'?S.eNet.replace('қайта басыңыз','бетті жаңартыңыз'):S.eElse}})}
-else{gate(rd('known')?'in':'new',why==='off'?S.eOff:why==='gone'?S.eGone:why==='del'?S.eDel:'');if(sub)bin().catch(function(){})}
+else{
+  /* copies of answers that were delivered are not kept on a signed-out device */
+  if(why!=='else')try{for(var i8=LS.length;i8--;){var k8=LS.key(i8);if(k8.indexOf(ID+'.')===0&&/\.late$/.test(k8)&&JSON.parse(LS.getItem(k8)).sent)LS.removeItem(k8)}}catch(e){}
+  gate(rd('known')?'in':'new',why==='off'?S.eOff:why==='gone'?S.eGone:why==='del'?S.eDel:why==='else'?S.eDev:'');if(sub)bin().catch(function(){})}
 if(me)wr('known',1);window.addEventListener('pagehide',function(){if(me)wr('known',1)});
 })();
