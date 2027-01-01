@@ -192,10 +192,11 @@ function bin(){return binW||(binW=fetch(C.data).then(function(r){if(!r.ok){LG.er
 function open(key){return bin().then(function(b){return sub.importKey('raw',un64(key),'AES-GCM',false,['decrypt']).then(function(k){return sub.decrypt({name:'AES-GCM',iv:b.subarray(0,12)},k,b.subarray(12))}).catch(function(){throw err('key')})}).then(function(z){
   var d=JSON.parse(new TextDecoder().decode(inflate(new Uint8Array(z))));for(var k in d)TS[k]=d[k]})}
 function app(){return new Promise(function(ok,no){var s=document.createElement('script');s.src=C.app;s.onload=ok;s.onerror=function(){s.remove();no(err('net'))};document.body.appendChild(s)})}
+var row0=null;
 /* the account's own row: read it, make it if registration was cut off, note today's visit; then the key */
 function enter(){
   var uid=me.u;
-  var row=null;return db('GET','users/'+uid).then(function(u){row=u;
+  var row=null;return db('GET','users/'+uid).then(function(u){row=row0=u;
     if(!u){return db('GET','ok/'+uid).then(function(x){if(x==='x')throw err('del')}).then(function(){return db('PUT','users/'+uid,{n:me.n,f:me.f||me.n,c:me.c||C.grade,r:NOW,v:NOW})})}
     if(u.c!==me.c||u.f!==me.f){me.c=u.c;me.f=u.f;keepMe(me)}
     if(Date.now()-u.v>600000)db('PUT','users/'+uid+'/v',NOW).catch(function(){});
@@ -230,7 +231,7 @@ function start(){
   return have.then(function(){
     var p=net.then(function(){return pull()}).then(function(){absorb().catch(function(){});watch()});p.catch(function(e){if(OUT.test(e.kind))return kick(e.kind);if(e.kind==='net')watch();if(e.kind==='denied')check();if(e.kind==='no'||e.kind==='wait')shut()});
     return Promise.race([p.catch(function(){}),new Promise(function(r){setTimeout(r,2500)})]);
-  }).then(function(){if(!me||leaving)return;fresh1=false;seen=Date.now();document.documentElement.classList.remove('out');LG.page='';return app()});
+  }).then(function(){if(!me||leaving)return;fresh1=false;seen=Date.now();document.documentElement.classList.remove('out');LG.page='';return consent().then(app)});
 }
 function forget(){
   /* another tab of this browser has signed in again since: its login and answers stay */
@@ -262,6 +263,21 @@ TS.acc={user:function(){return me},signOut:function(){
   /* last answers first, but nobody is held here by a bad connection */
   Promise.race([sending||Promise.resolve(),new Promise(function(r){setTimeout(r,3000)})]).then(function(){return Promise.race([push(),new Promise(function(r){setTimeout(r,4000)})])}).then(done,done);
 }};
+/* ---------- agreement to keep data ----------
+   A new account can't be made without the tick; its registration time (users/<uid>/r) shows which text it agreed to. Accounts from before C.agree see the same text once
+   when they open the site next; their answer stands with their progress as stats._a, so other devices don't ask again. */
+TS.agreeText=function(open){var A=TS.s.agree;return '<details class="agr"'+(open?' open':'')+'><summary>'+A.t+'</summary><dl>'+A.rows.map(function(r){return '<div><dt>'+r[0]+'</dt><dd>'+r[1].replace('{E}',C.essays?A.e:'')+'</dd></div>'}).join('')+'</dl></details>'};
+function tick(){return '<label class="agl"><input type="checkbox" id="ga" value=""><i class="bx"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="b1" d="M5 12.500l4.500 4.500L19 7"/></svg></i><span>'+S.agree+'</span></label>'}
+function consent(){
+  if(!C.agree||!row0||row0.r>=C.agree||store.get('stats',{})._a)return Promise.resolve();
+  return new Promise(function(next){
+    LG.page='agreement';document.documentElement.classList.add('out');
+    $app.className='gate';$app.innerHTML='<div class="in"><section class="hero"><h1>'+S.agreeT+'</h1></section><div class="gbox one"><form id="gf" novalidate>'+TS.agreeText(1)+tick()+'<p class="gm" id="gm" role="alert"></p><p><button class="btn" type="submit">'+S.agreeGo+'</button></p></form></div><p><button type="button" class="btn alt" id="so">'+ic('go')+'<span>'+TS.s.signOut+'</span></button></p></div>';window.scrollTo(0,0);
+    document.getElementById('so').onclick=function(){TS.acc.signOut()};
+    document.getElementById('gf').onsubmit=function(e){e.preventDefault();if(!document.getElementById('ga').checked)return say(S.eAgree,'ga');
+      var s=store.get('stats',{});s._a=[1,Math.floor(Date.now()/1000)];store.put('stats',s);document.documentElement.classList.remove('out');LG.page='';$app.className='';next()};
+  });
+}
 /* ---------- the first screen: registration and login ---------- */
 var EYE='<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3.500-6 9-6 9 6 9 6-3.500 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.600"/><path class="sl" d="M4 20L20 4"/></svg>',
 ICN={me:'<circle cx="12" cy="8" r="3.600"/><path d="M4.800 20c.5-4 3.300-6 7.200-6s6.700 2 7.200 6"/>',go:'<path d="M14 4h5v16h-5M4 12h10M10 8l4 4-4 4"/>',plus:'<circle cx="10" cy="8" r="3.600"/><path d="M3 20c.5-4 3-6 7-6 1.500 0 2.800.3 3.900.8M18 14v6M15 17h6"/>'};
@@ -297,7 +313,7 @@ function gate(tab,msg){
     tab=t;var N=t==='new';
     $app.className='gate';$app.innerHTML='<div class="in"><section class="hero"><h1>'+TS.s.h1+'</h1><p class="lead">'+S.lead+'</p></section><div class="gbox"><div class="two2" role="tablist"><button type="button" role="tab" data-t="new" aria-selected="'+N+'">'+ic('plus')+'<span>'+S.tabNew+'</span></button><button type="button" role="tab" data-t="in" aria-selected="'+!N+'">'+ic('me')+'<span>'+S.tabIn+'</span></button></div><form id="gf" novalidate>'+
       '<label class="fl0" for="gn">'+S.login+'</label><div class="fld"><input id="gn" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" inputmode="email" maxlength="20"'+(N?' aria-describedby="gnh"':'')+'></div>'+(N?'<p class="hint" id="gnh">'+S.loginH+'</p>'+fields():'')+
-      pw('gp',S.pw,N?'new-password':'current-password',N?S.pwH:'')+(N?pw('gq',S.pw2,'new-password',''):'')+(N?'<p class="hint kp">'+S.keep+'</p>':'')+
+      pw('gp',S.pw,N?'new-password':'current-password',N?S.pwH:'')+(N?pw('gq',S.pw2,'new-password',''):'')+(N?'<p class="hint kp">'+S.keep+'</p>'+TS.agreeText()+tick():'')+
       '<p class="gm" id="gm" role="alert"></p><p><button class="btn" type="submit">'+ic('go')+'<span>'+(N?S.goNew:S.goIn)+'</span></button></p></form></div></div>';
     var q=function(i){return document.getElementById(i)},busy=false;
     if(N)wire();for(var i9 in kept)if(q(i9)&&kept[i9])q(i9).value=kept[i9];if(m)q('gm').textContent=m;
@@ -307,7 +323,7 @@ function gate(tab,msg){
     if(!sub)return say(S.eOld);
     q('gf').onsubmit=function(e){
       e.preventDefault();if(busy)return;var n=q('gn').value.trim().toLowerCase(),p=q('gp').value,x=null;
-      if(N){if(!loginOk(n))return say(S.eLogin,'gn');x=read();if(!x)return;if(p.length<6)return say(S.eShort,'gp');if(p!==q('gq').value)return say(S.eSame,'gq')}
+      if(N){if(!loginOk(n))return say(S.eLogin,'gn');x=read();if(!x)return;if(p.length<6)return say(S.eShort,'gp');if(p!==q('gq').value)return say(S.eSame,'gq');if(!q('ga').checked)return say(S.eAgree,'ga')}
       else if(!loginOk(n)||!p)return say(n&&p?S.eBad:S.ePw,n?'gp':'gn');
       busy=true;say(S.busy,'',1);q('gf').querySelector('.btn').disabled=true;
       var go=function(up){return auth(up?'signUp':'signInWithPassword',{email:mail(n),password:p,returnSecureToken:true}).then(function(j){
